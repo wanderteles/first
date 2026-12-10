@@ -220,6 +220,11 @@ const SHOTS = process.env.SHOTS || '';
   await page.click('.modal [data-m=cat][data-cat="Eliminação"]');
   const combinadas = await page.locator('.modal tbody tr').count();
   assert.ok(combinadas > linhasRebuy.length);
+  await page.click('.modal [data-m=todas]');
+  await page.click('.modal [data-m=cat][data-cat="Diretor"]');
+  const dir = await page.$$eval('.modal tbody tr td:last-child', tds => tds.map(td => td.textContent));
+  assert.ok(dir.some(t => /removido do torneio/.test(t)), 'remoção aparece em Diretor');
+  await page.click('.modal [data-m=todas]');
   console.log('✓ log filtra por categoria (' + todas + ' → ' + linhasRebuy.length + ' só rebuy → ' + combinadas + ' rebuy + eliminação)');
   await shot('09-log');
 

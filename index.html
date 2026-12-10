@@ -2190,8 +2190,8 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
     if (/^Add-on/.test(msg)) return 'Add-On';
     if (/ eliminado em |^Torneio finalizado/.test(msg)) return 'Eliminação';
     if (/^Mesa |^Sorteio de mesas|^Rebalanceamento|^Jogador acomodado/.test(msg)) return 'Mesas';
-    if (/^Jogador entrou|^Jogador removido/.test(msg)) return 'Buy-in';
-    if (/^Diretor|^Relógio (pausado|retomado)|^Torneio iniciado|^Torneio aberto/.test(msg)) return 'Diretor';
+    if (/^Jogador entrou/.test(msg)) return 'Buy-in';
+    if (/^Diretor|^Jogador removido|^Relógio (pausado|retomado)|^Torneio iniciado|^Torneio aberto/.test(msg)) return 'Diretor';
     return 'Níveis e sistema';
   }
 
