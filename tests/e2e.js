@@ -184,9 +184,28 @@ const SHOTS = process.env.SHOTS || '';
     await page.keyboard.press('x');
     await page.locator('.modal [data-m=sel]').first().click();
     await page.click('[data-m=confirmar]');
-    if (i < 20) { await page.waitForSelector('.modal .ok'); await page.keyboard.press('Escape'); }
+    if (i < 20) {
+      await page.waitForSelector('.toast.grande');
+      assert.strictEqual(await page.locator('.modal').count(), 0, 'modal fecha após eliminar');
+    }
+    if (i === 19) { // 3º lugar: ITM com prêmio e líquido
+      const txt = await page.locator('.toast.grande').last().textContent();
+      assert.match(txt, /3º lugar — prêmio R\$.*líquido/);
+      console.log('✓ mensagem temporária na eliminação ITM: "' + txt + '"');
+    }
   }
   await page.waitForSelector('.campeao');
+  assert.match(await page.textContent('.modal'), /Parabéns aos premiados/);
+  assert.strictEqual(await page.locator('.modal tbody tr').count(), 3);
+  console.log('✓ tela de parabéns com os 3 premiados');
+  await shot('08b-parabens');
+  await page.click('.modal [data-m=resumo]');
+  const resumo = await page.locator('.modal').last().textContent();
+  assert.match(resumo, /Duração/); assert.match(resumo, /Níveis jogados/);
+  assert.strictEqual(await page.locator('.modal').last().locator('tbody tr').count(), 22);
+  await shot('08c-resumo');
+  console.log('✓ resumo do torneio com duração, níveis e 22 jogadores por posição');
+  await page.keyboard.press('Escape');
   await shot('08-campeao');
   const status = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].status);
   assert.strictEqual(status, 'finalizado');
@@ -201,8 +220,48 @@ const SHOTS = process.env.SHOTS || '';
   await page.click('.modal [data-m=cat][data-cat="Eliminação"]');
   const combinadas = await page.locator('.modal tbody tr').count();
   assert.ok(combinadas > linhasRebuy.length);
+  await page.click('.modal [data-m=todas]');
+  await page.click('.modal [data-m=cat][data-cat="Diretor"]');
+  const dir = await page.$$eval('.modal tbody tr td:last-child', tds => tds.map(td => td.textContent));
+  assert.ok(dir.some(t => /removido do torneio/.test(t)), 'remoção aparece em Diretor');
+  await page.click('.modal [data-m=todas]');
   console.log('✓ log filtra por categoria (' + todas + ' → ' + linhasRebuy.length + ' só rebuy → ' + combinadas + ' rebuy + eliminação)');
   await shot('09-log');
+
+  // Relatório final x log: eliminação, depois inscrição tardia, depois mais eliminações
+  await page.keyboard.press('Escape');
+  await page.click('[data-action=sair-painel]');
+  await page.click('[data-action=novo-torneio]');
+  await page.fill('[data-path=nome]', 'Ordem de saída');
+  await page.click('[data-action=salvar-torneio]');
+  await page.click('[data-action=abrir-torneio]');
+  const inscrever = async nomes => {
+    await page.keyboard.press('b');
+    for (let i = 0; i < nomes.length; i++) {
+      const c = page.locator('.modal input[data-campo=nome]').last();
+      await c.fill(nomes[i]);
+      if (i < nomes.length - 1) await c.press('Enter');
+    }
+    await page.click('[data-m=confirmar]');
+    await page.keyboard.press('Escape');
+  };
+  const eliminar = async nome => {
+    await page.keyboard.press('x');
+    await page.fill('.modal input[data-campo=busca]', nome);
+    await page.locator('.modal [data-m=sel]').first().click();
+    await page.click('[data-m=confirmar]');
+    await page.waitForTimeout(20);
+  };
+  await inscrever(['Ana', 'Beto', 'Caio', 'Duda']);
+  await page.click('[data-action=iniciar-torneio]'); await page.click('[data-m=sim]');
+  await eliminar('Ana');
+  await inscrever(['Eva', 'Fabio']);
+  for (const n of ['Beto', 'Caio', 'Duda', 'Eva']) await eliminar(n);
+  await page.waitForSelector('.campeao');
+  await page.click('.modal [data-m=resumo]');
+  const ordem = await page.locator('.modal').last().locator('tbody tr').evaluateAll(trs => trs.map(tr => tr.children[0].textContent + ' ' + tr.children[1].textContent));
+  assert.deepStrictEqual(ordem, ['1º Fabio', '2º Eva', '3º Duda', '4º Caio', '5º Beto', '6º Ana']);
+  console.log('✓ relatório final segue a ordem do log mesmo com inscrição tardia: ' + ordem.join(', '));
 
   assert.deepStrictEqual(rede, [], 'nenhuma requisição de rede');
   console.log('✓ aceite 9: nenhuma requisição de rede');

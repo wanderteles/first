@@ -162,6 +162,35 @@ test('Ajuste 5: rebuys e add-ons não aumentam y; média de fichas', () => {
   assert.strictEqual(C.mediaFichas(C.contagens([]), vals), null);
 });
 
+test('Gasto do jogador: buy-in + rebuys + add-on', () => {
+  const vals = C.valoresTorneio({ buyin: 100, estrutura: estrutura() });
+  assert.strictEqual(C.gastoJogadorC({ buyins: 1, rebuys: 2, addons: 1 }, vals), 40000);
+  assert.strictEqual(C.gastoJogadorC({ buyins: 1, rebuys: 0, addons: 0 }, vals), 10000);
+});
+
+test('Classificação segue a hora real das eliminações (inscrição tardia depois de eliminar)', () => {
+  // 4 jogadores; A sai em "4º" (4 restantes). Depois entram E e F. B sai com 5 restantes ("5º").
+  // Pelas posições gravadas, B ficaria atrás de A, mas A saiu antes: A tem de ser o último.
+  const js = [
+    { id: 1, nome: 'A', eliminado: true, posicaoFinal: 4, horaEliminacao: 1000 },
+    { id: 2, nome: 'B', eliminado: true, posicaoFinal: 5, horaEliminacao: 2000 },
+    { id: 3, nome: 'C', eliminado: true, posicaoFinal: 3, horaEliminacao: 3000 },
+    { id: 4, nome: 'D', eliminado: true, posicaoFinal: 3, horaEliminacao: 4000 },
+    { id: 5, nome: 'E', eliminado: true, posicaoFinal: 2, horaEliminacao: 5000 },
+    { id: 6, nome: 'F', eliminado: false }
+  ];
+  const cl = C.classificacao(js);
+  assert.deepStrictEqual(cl.map(x => x.jogador.nome), ['F', 'E', 'D', 'C', 'B', 'A']);
+  assert.deepStrictEqual(cl.map(x => x.posicao), [1, 2, 3, 4, 5, 6]);
+  // mesma hora: desempata pela sequência de eliminação
+  const mesma = C.classificacao([
+    { nome: 'X', eliminado: true, horaEliminacao: 1, ordemEliminacao: 1 },
+    { nome: 'Y', eliminado: true, horaEliminacao: 1, ordemEliminacao: 2 },
+    { nome: 'Z', eliminado: false }, { nome: 'W', eliminado: false }
+  ]);
+  assert.deepStrictEqual(mesma.map(x => x.jogador.nome + ':' + x.posicao), ['Z:null', 'W:null', 'Y:3', 'X:4']);
+});
+
 test('Breaks: a cada N e manual; tempo até o próximo break', () => {
   const e = estrutura();
   assert.deepStrictEqual(Array.from(C.breaksAposNiveis(e)), [4]);
