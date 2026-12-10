@@ -119,6 +119,14 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 .toasts{position:fixed;top:14vh;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:.5em;z-index:100;pointer-events:none}
 .toast{background:var(--bg3);border:1px solid var(--borda);border-radius:8px;padding:.7em 1.1em;font-size:1.05em;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 .toast.erro{border-color:var(--vermelho)}
+.toast.grande{font-size:1.6em;padding:.8em 1.4em;border-width:2px;border-color:var(--amarelo);background:#2a2208}
+.toast.grande.itm{border-color:var(--acento);background:#0f2f19}
+.parabens{text-align:center;font-size:1.6em;margin:.2em 0 .6em;color:var(--amarelo);font-weight:800}
+.resumo-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:.6em;margin-bottom:1em}
+.resumo-grade div{background:var(--bg);border:1px solid var(--borda);border-radius:8px;padding:.5em .8em}
+.resumo-grade span{display:block;font-size:.8em;color:var(--txt2)}
+.resumo-grade b{font-size:1.3em}
+td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
 .toast.ok{border-color:var(--acento)}
 
 /* ---------- Painel ao vivo ---------- */
@@ -409,6 +417,11 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var garC = garAtivo ? centavos(garantido.valor) : 0;
     var totalC = garAtivo ? Math.max(liquidoC, garC) : liquidoC;
     return { brutoC: brutoC, rakeC: rakeC, liquidoC: liquidoC, garantidoC: garC, totalC: totalC, cobreGarantido: totalC > liquidoC };
+  }
+
+  // Quanto o jogador pagou (centavos): buy-ins + rebuys + add-ons.
+  function gastoJogadorC(j, vals) {
+    return numOu(j.buyins, 1) * centavos(vals.buyin) + numOu(j.rebuys, 0) * centavos(vals.rebuyValor) + numOu(j.addons, 0) * centavos(vals.addonValor);
   }
 
   function fichasEmJogo(cont, vals) {
@@ -732,7 +745,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     valoresTorneio: valoresTorneio, ultimoNivelRebuy: ultimoNivelRebuy, limiteInscricaoTardia: limiteInscricaoTardia,
     regraInscricao: regraInscricao, regraRebuy: regraRebuy, janelaAddon: janelaAddon,
     descricaoJanelaAddon: descricaoJanelaAddon, regraAddon: regraAddon,
-    contagens: contagens, arrecadacao: arrecadacao, fichasEmJogo: fichasEmJogo, mediaFichas: mediaFichas,
+    contagens: contagens, arrecadacao: arrecadacao, gastoJogadorC: gastoJogadorC, fichasEmJogo: fichasEmJogo, mediaFichas: mediaFichas,
     pctFaixa: pctFaixa, qtdPremiados: qtdPremiados, percentuais: percentuais,
     distribuirPremios: distribuirPremios, premiosValidos: premiosValidos, resumoPremiacao: resumoPremiacao,
     embaralhar: embaralhar, tamanhosEquilibrados: tamanhosEquilibrados, sortearMesas: sortearMesas,
@@ -797,7 +810,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var el = document.createElement('div');
     el.className = 'toast ' + (tipo || '');
     el.textContent = msg;
-    $('#toasts').appendChild(el);
+    var caixa = $('#toasts');
+    if (/grande/.test(tipo || '')) Array.prototype.forEach.call(caixa.querySelectorAll('.toast.grande'), function (x) { x.remove(); }); // a nova substitui a anterior
+    caixa.appendChild(el);
+    while (caixa.children.length > 3) caixa.firstChild.remove();
     setTimeout(function () { el.remove(); }, ms || 4000);
   }
 
@@ -1073,6 +1089,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         return '<tr><td><b>' + esc(t.nome) + '</b></td><td class="num">' + brl(t.buyin) + '</td><td>' + dataHora(t.inicioPrevisto) + '</td><td>' + seloStatus(t.status) +
           '</td><td><div class="acoes"><button class="pequeno primario" data-action="resumo" data-id="' + t.id + '">Abrir</button>' +
           (bloqueado ? '' : '<button class="pequeno" data-action="editar-torneio" data-id="' + t.id + '">Editar</button>') +
+          (t.status === 'finalizado' && t.aoVivo ? '<button class="pequeno" data-action="resumo-torneio" data-id="' + t.id + '">Resumo</button>' : '') +
           '<button class="pequeno" data-action="duplicar-torneio" data-id="' + t.id + '">Duplicar</button>' +
           '<button class="pequeno perigo" data-action="excluir-torneio" data-id="' + t.id + '">Excluir</button></div></td></tr>';
       }).join('') + '</tbody></table>';
@@ -1381,9 +1398,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var t = porId(db.torneios, ui.selId);
     if (!t) { ui.view = 'torneios'; return telaTorneios(); }
     var p = premiacaoDe(t), jog = t.aoVivo ? t.aoVivo.jogadores : [];
-    var botao = t.aoVivo ? (t.status === 'finalizado' ? 'Ver painel e classificação' : '▶ Retomar torneio') : '▶ Abrir torneio';
+    var botao = t.aoVivo ? (t.status === 'finalizado' ? 'Ver painel' : '▶ Retomar torneio') : '▶ Abrir torneio';
     var h = '<div class="cartao"><div class="linha" style="justify-content:space-between"><div><h2 style="margin-bottom:.1em">' + esc(t.nome) + '</h2>' + seloStatus(t.status) + '</div><div class="acoes">' +
       '<button data-nav="torneios">Voltar</button>' + (t.aoVivo && t.aoVivo.iniciado ? '' : '<button data-action="editar-torneio" data-id="' + t.id + '">Editar</button>') +
+      (t.status === 'finalizado' && t.aoVivo ? '<button data-action="resumo-torneio" data-id="' + t.id + '" style="font-size:1.15em">📋 Resumo do torneio</button>' : '') +
       '<button class="primario" data-action="abrir-torneio" data-id="' + t.id + '" style="font-size:1.15em">' + botao + '</button></div></div></div>';
     h += '<div class="grade2"><div><div class="cartao"><h3>Dados</h3><table><tbody>' +
       '<tr><td>Buy-in</td><td class="num">' + brl(t.buyin) + '</td></tr><tr><td>Início previsto</td><td class="num">' + dataHora(t.inicioPrevisto) + '</td></tr>' +
@@ -1473,7 +1491,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     h += '<footer class="av-rodape"><button data-action="iniciar-torneio" class="primario pequeno"' + (av.iniciado ? ' disabled' : '') + '>' + (av.iniciado ? 'Torneio iniciado' : 'Iniciar torneio') + '</button>' +
       '<div class="legenda">' + teclas.map(function (k) { return '<button data-action="tecla" data-k="' + k[0] + '"><kbd>' + k[1] + '</kbd> ' + k[2] + '</button>'; }).join('') +
       '<button data-action="tecla" data-k="dir-menu"><kbd>Shift+←/→</kbd> nível · <kbd>Shift+↑/↓</kbd> ±1 min</button>' +
-      (av.finalizado ? '<button data-action="classificacao">Classificação</button>' : '') +
+      (av.iniciado ? '<button data-action="resumo-torneio">Resumo do torneio</button>' : '') +
       '<button data-action="tela-cheia">Tela cheia</button><button data-action="sair-painel">Início</button></div>' +
       '<div class="av-salvo" id="av-salvo">Último salvamento: ' + (av.ultimoSalvamento ? hora(av.ultimoSalvamento) : '—') + '</div></footer>';
     h += '</div>';
@@ -1581,7 +1599,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var av = t.aoVivo, vivos = av.jogadores.filter(function (j) { return !j.eliminado; });
     if (vivos.length === 1) vivos[0].posicaoFinal = 1;
     if (av.fimEtapaEm !== null && av.fimEtapaEm !== undefined) { av.msRestantes = Math.max(0, av.fimEtapaEm - Date.now()); av.fimEtapaEm = null; }
-    av.finalizado = true; av.avisoRetomada = false;
+    av.finalizado = true; av.avisoRetomada = false; av.fimReal = Date.now();
     t.status = 'finalizado';
     registrar(t, 'Torneio finalizado. Campeão: ' + (vivos[0] ? vivos[0].nome : '—'));
     salvar();
@@ -1735,10 +1753,13 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         remover: function () {
           var sel = av.jogadores.filter(function (j) { return marcados[j.id] && !j.eliminado; });
           if (!sel.length) return;
-          var html = '<p>Remover <b>' + sel.length + ' ' + plural(sel.length, 'jogador', 'jogadores') + '</b> do torneio?</p><table><thead><tr><th>Jogador</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th></tr></thead><tbody>' +
+          var html = '<p>Remover <b>' + sel.length + ' ' + plural(sel.length, 'jogador', 'jogadores') + '</b> do torneio?</p><table><thead><tr><th>Jogador</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Total gasto</th></tr></thead><tbody>' +
             sel.map(function (j) {
-              return '<tr><td>' + esc(j.nome) + '</td><td>' + esc(ondeSenta(j)) + '</td><td class="num">' + (j.rebuys ? '<b>' + j.rebuys + '</b>' : '0') + '</td><td class="num">' + (j.addons ? '<b>sim</b>' : 'não') + '</td></tr>';
+              return '<tr><td>' + esc(j.nome) + '</td><td>' + esc(ondeSenta(j)) + '</td><td class="num">' + (j.rebuys ? '<b>' + j.rebuys + '</b>' : '0') + '</td><td class="num">' + (j.addons ? '<b>sim</b>' : 'não') +
+                '</td><td class="num"><b>' + brlC(gastoC(t, j)) + '</b></td></tr>';
             }).join('') + '</tbody></table>';
+          var gastoTot = sel.reduce(function (s, j) { return s + gastoC(t, j); }, 0);
+          html += '<p>Total gasto pelos selecionados: <b>' + brlC(gastoTot) + '</b> (sai da arrecadação).</p>';
           var tot = sel.reduce(function (s, j) { return s + (j.rebuys || 0); }, 0), ad = sel.reduce(function (s, j) { return s + (j.addons || 0); }, 0);
           if (tot || ad) html += '<div class="aviso">Também saem da contagem: ' + tot + ' rebuy(s) e ' + ad + ' add-on(s). A premiação será recalculada.</div>';
           confirmar('Confirmar remoção', html, 'Remover ' + sel.length, true).then(function (ok) {
@@ -1759,10 +1780,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
       var b = busca.trim().toLowerCase();
       var ativos = av.jogadores.filter(function (j) { return !j.eliminado && (!b || j.nome.toLowerCase().indexOf(b) >= 0 || String(j.documento || '').toLowerCase().indexOf(b) >= 0); });
       if (!ativos.length) return '<div class="vazio">Ninguém encontrado.</div>';
-      return '<table><thead><tr><th></th><th>Jogador</th><th>Documento</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th></tr></thead><tbody>' +
+      return '<table><thead><tr><th></th><th>Jogador</th><th>Documento</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Total gasto</th></tr></thead><tbody>' +
         ativos.map(function (j) {
           return '<tr><td><input type="checkbox" data-id="' + j.id + '"' + (marcados[j.id] ? ' checked' : '') + '></td><td>' + esc(j.nome) + '</td><td>' + esc(j.documento) + '</td><td>' + esc(ondeSenta(j)) +
-            '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') + '</td></tr>';
+            '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') + '</td><td class="num">' + brlC(gastoC(t, j)) + '</td></tr>';
         }).join('') + '</tbody></table>';
     }
   }
@@ -1897,16 +1918,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 
   /* ---------------------------- X: eliminação ---------------------------- */
   function modalEliminacao(t) {
-    var av = t.aoVivo, st = { busca: '', id: null, feito: null };
+    var av = t.aoVivo, st = { busca: '', id: null };
     var cfg = abrirModal({
       titulo: 'Jogador eliminado (X)',
       render: function () {
-        if (st.feito) {
-          return '<div class="ok" style="font-size:1.2em">' + esc(st.feito.nome) + ' foi eliminado em <b>' + ordinal(st.feito.pos) + ' lugar</b>.' +
-            (st.feito.premioC ? ' Prêmio: <b>' + brlC(st.feito.premioC) + '</b>.' : '') + '</div>' +
-            (st.feito.assento ? '<p class="dica">Assento liberado: ' + esc(st.feito.assento) + '.</p>' : '') +
-            '<div class="modal-rodape"><button data-m="outro">Eliminar outro</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
-        }
         if (!av.iniciado) return '<div class="erro">O torneio ainda não começou.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
         if (av.finalizado) return '<div class="erro">O torneio já foi finalizado.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
         if (st.id === null) {
@@ -1915,9 +1930,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         }
         var j = jogadorPorId(av, st.id);
         var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
-        var pos = res.cont.restantes, premio = pos <= res.premiados ? res.premiosC[pos - 1] : 0;
+        var pos = res.cont.restantes, premio = pos <= res.premiados ? res.premiosC[pos - 1] : 0, gasto = gastoC(t, j);
         return '<p style="font-size:1.2em">Eliminar <b>' + esc(j.nome) + '</b> (' + esc(ondeSenta(j)) + ') em <b>' + ordinal(pos) + ' lugar</b>?</p>' +
-          (premio ? '<div class="ok">No dinheiro: prêmio previsto de <b>' + brlC(premio) + '</b>.</div>' : '<p class="dica">Fora da zona de premiação (' + res.premiados + ' pagos).</p>') +
+          (premio ? '<div class="ok">No dinheiro (ITM): prêmio de <b>' + brlC(premio) + '</b> · gasto ' + brlC(gasto) + ' (buy-in, rebuys e add-on) · prêmio líquido <b>' +
+            (premio - gasto >= 0 ? '+' : '') + brlC(premio - gasto) + '</b></div>' : '<p class="dica">Fora da zona de premiação (' + res.premiados + ' pagos). Gasto do jogador: ' + brlC(gasto) + '.</p>') +
           (pos === 2 ? '<div class="aviso">Esta eliminação encerra o torneio e define o campeão.</div>' : '') +
           '<div class="modal-rodape"><button data-m="voltar">Escolher outro</button><button data-m="fechar">Cancelar</button><button class="perigo" data-m="confirmar" autofocus>Confirmar eliminação</button></div>';
       },
@@ -1927,7 +1943,6 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
       acoes: {
         sel: function (b) { st.id = Number(b.dataset.id); cfg.redesenhar(); },
         voltar: function () { st.id = null; cfg.redesenhar(); },
-        outro: function () { st = { busca: '', id: null, feito: null }; cfg.redesenhar(); },
         confirmar: function () {
           var j = jogadorPorId(av, st.id);
           if (!j || j.eliminado) return;
@@ -1936,37 +1951,89 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
           var lugar = j.mesa ? ondeSenta(j) : '';
           j.eliminado = true; j.posicaoFinal = pos; j.horaEliminacao = Date.now();
           j.mesaAnterior = j.mesa; j.assentoAnterior = j.assento; j.mesa = null; j.assento = null;
-          registrar(t, j.nome + ' eliminado em ' + ordinal(pos) + ' lugar' + (premio ? ' (prêmio ' + brlC(premio) + ')' : '') + (lugar ? ' — ' + lugar + ' liberado' : ''));
+          var gasto = gastoC(t, j);
+          registrar(t, j.nome + ' eliminado em ' + ordinal(pos) + ' lugar' + (premio ? ' (prêmio ' + brlC(premio) + ', líquido ' + brlC(premio - gasto) + ')' : '') + (lugar ? ' — ' + lugar + ' liberado' : ''));
           if (pos === 2) {
             finalizarTorneio(t);
             fecharModal(cfg); renderAoVivo();
             bip(990, 0.25, 4);
-            modalClassificacao(t);
+            modalParabens(t);
             return;
           }
-          salvar(); renderAoVivo();
-          st.feito = { nome: j.nome, pos: pos, premioC: premio, assento: lugar };
-          cfg.redesenhar();
+          salvar(); renderAoVivo(); fecharModal(cfg);
+          toast(premio ? '💰 ' + j.nome + ' eliminado em ' + ordinal(pos) + ' lugar — prêmio ' + brlC(premio) + ' · líquido ' + (premio - gasto >= 0 ? '+' : '') + brlC(premio - gasto)
+            : j.nome + ' eliminado em ' + ordinal(pos) + ' lugar', 'grande' + (premio ? ' itm' : ''), premio ? 9000 : 6000);
         }
       }
     });
   }
 
-  function modalClassificacao(t) {
+  function gastoC(t, j) { return C.gastoJogadorC(j, C.valoresTorneio(t)); }
+  function saldoTd(c) { return '<td class="num ' + (c > 0 ? 'pos' : (c < 0 ? 'neg' : '')) + '"><b>' + (c > 0 ? '+' : '') + brlC(c) + '</b></td>'; }
+  function duracaoTxt(ms) {
+    var m = Math.max(0, Math.round(ms / 60000)), h = Math.floor(m / 60);
+    return h ? h + 'h ' + (m % 60 < 10 ? '0' : '') + (m % 60) + 'min' : m + ' min';
+  }
+
+  // Tela de fim de torneio: parabéns aos premiados (ITM).
+  function modalParabens(t) {
+    $('#toasts').innerHTML = '';
     var av = t.aoVivo, res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
-    var campeao = av.jogadores.filter(function (j) { return j.posicaoFinal === 1; })[0];
-    var ord = av.jogadores.slice().sort(function (a, b) { return (a.posicaoFinal || 9999) - (b.posicaoFinal || 9999); });
+    var itm = av.jogadores.filter(function (j) { return j.posicaoFinal && j.posicaoFinal <= res.premiados; }).sort(function (a, b) { return a.posicaoFinal - b.posicaoFinal; });
+    var campeao = itm[0];
     abrirModal({
-      titulo: 'Classificação final — ' + t.nome, classe: 'imprimivel',
+      titulo: 'Fim de torneio — ' + t.nome, classe: 'imprimivel',
       render: function () {
-        return (campeao ? '<div class="campeao">🏆 Campeão: <b>' + esc(campeao.nome) + '</b>' + (res.premiosC[0] ? '<div style="font-size:.6em">' + brlC(res.premiosC[0]) + '</div>' : '') + '</div>' : '') +
-          '<p class="dica">' + res.cont.entradas + ' entradas · ' + res.cont.rebuys + ' rebuys · ' + res.cont.addons + ' add-ons · premiação total ' + brlC(res.arr.totalC) + '</p>' +
-          '<table><thead><tr><th>Posição</th><th>Jogador</th><th>Documento</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Prêmio</th></tr></thead><tbody>' +
-          ord.map(function (j) {
-            var p = j.posicaoFinal && j.posicaoFinal <= res.premiados ? res.premiosC[j.posicaoFinal - 1] : 0;
-            return '<tr><td>' + (j.posicaoFinal ? ordinal(j.posicaoFinal) : '—') + '</td><td>' + esc(j.nome) + '</td><td>' + esc(j.documento) + '</td><td class="num">' + (j.rebuys || 0) +
-              '</td><td class="num">' + (j.addons ? 'sim' : '—') + '</td><td class="num">' + (p ? '<b>' + brlC(p) + '</b>' : '—') + '</td></tr>';
-          }).join('') + '</tbody></table><div class="modal-rodape"><button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        return (campeao ? '<div class="campeao">🏆 Campeão: <b>' + esc(campeao.nome) + '</b></div>' : '') +
+          '<div class="parabens">Parabéns aos premiados!</div>' +
+          '<table><thead><tr><th>Posição</th><th>Jogador</th><th class="num">Prêmio</th><th class="num">Gasto</th><th class="num">Prêmio líquido</th></tr></thead><tbody>' +
+          itm.map(function (j) {
+            var p = res.premiosC[j.posicaoFinal - 1], g = gastoC(t, j);
+            return '<tr style="font-size:1.15em"><td>' + ordinal(j.posicaoFinal) + '</td><td><b>' + esc(j.nome) + '</b></td><td class="num"><b>' + brlC(p) + '</b></td><td class="num">' + brlC(g) + '</td>' + saldoTd(p - g) + '</tr>';
+          }).join('') + '</tbody></table><p class="dica">Premiação total ' + brlC(res.arr.totalC) + ' · ' + res.cont.entradas + ' jogadores · ' + res.cont.rebuys + ' rebuys · ' + res.cont.addons + ' add-ons</p>' +
+          '<div class="modal-rodape"><button data-m="resumo">Resumo do torneio</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+      },
+      acoes: { resumo: function () { modalResumoTorneio(t); } }
+    });
+  }
+
+  // Resumo completo: duração, níveis, números e a relação de jogadores por posição.
+  function modalResumoTorneio(t) {
+    var av = t.aoVivo;
+    if (!av) { toast('Este torneio ainda não foi aberto.'); return; }
+    var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores), et = etapasDe(t);
+    var fim = av.fimReal || Date.now();
+    var dur = av.inicioReal ? fim - av.inicioReal : 0;
+    var niveis = av.iniciado ? C.nivelEfetivo(et, av.idx) : 0;
+    var ord = av.jogadores.slice().sort(function (a, b) {
+      var pa = a.posicaoFinal || (a.eliminado ? 9999 : 0), pb = b.posicaoFinal || (b.eliminado ? 9999 : 0);
+      return pa - pb;
+    });
+    var totG = 0, totP = 0;
+    abrirModal({
+      titulo: 'Resumo do torneio — ' + t.nome, classe: 'imprimivel',
+      render: function () {
+        totG = 0; totP = 0;
+        var linhas = ord.map(function (j) {
+          var p = j.posicaoFinal && j.posicaoFinal <= res.premiados ? res.premiosC[j.posicaoFinal - 1] : 0, g = gastoC(t, j);
+          totG += g; totP += p;
+          return '<tr><td>' + (j.posicaoFinal ? ordinal(j.posicaoFinal) : 'jogando') + '</td><td>' + esc(j.nome) + '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') +
+            '</td><td class="num">' + (p ? '<b>' + brlC(p) + '</b>' : '—') + '</td><td class="num">' + brlC(g) + '</td>' + saldoTd(p - g) + '</tr>';
+        }).join('');
+        return (av.finalizado ? '' : '<div class="aviso">Torneio em andamento: números parciais.</div>') +
+          '<div class="resumo-grade">' +
+          '<div><span>Duração</span><b>' + (av.inicioReal ? duracaoTxt(dur) : '—') + '</b>' + (av.inicioReal ? '<span>' + hora(av.inicioReal) + ' → ' + (av.fimReal ? hora(av.fimReal) : 'agora') + '</span>' : '') + '</div>' +
+          '<div><span>Níveis jogados</span><b>' + niveis + '</b></div>' +
+          '<div><span>Jogadores</span><b>' + res.cont.entradas + '</b></div>' +
+          '<div><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
+          '<div><span>Add-ons</span><b>' + res.cont.addons + '</b></div>' +
+          '<div><span>Arrecadação</span><b>' + brlC(res.arr.brutoC) + '</b></div>' +
+          '<div><span>Rake</span><b>' + brlC(res.arr.rakeC) + '</b></div>' +
+          '<div><span>Premiação</span><b>' + brlC(res.arr.totalC) + '</b>' + (res.arr.cobreGarantido ? '<span>garantido</span>' : '') + '</div></div>' +
+          '<h3>Jogadores por posição (do vencedor ao primeiro eliminado)</h3>' +
+          '<table><thead><tr><th>Posição</th><th>Jogador</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Prêmio</th><th class="num">Gasto</th><th class="num">Saldo</th></tr></thead><tbody>' +
+          linhas + '</tbody><tfoot><tr><th colspan="4">Totais</th><th class="num">' + brlC(totP) + '</th><th class="num">' + brlC(totG) + '</th><th class="num">' + brlC(totP - totG) + '</th></tr></tfoot></table>' +
+          '<div class="modal-rodape"><button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
       },
       acoes: { imprimir: function () { window.print(); } }
     });
@@ -2333,7 +2400,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         }
         break;
       case 'tecla': executarAtalho(b.dataset.k); break;
-      case 'classificacao': modalClassificacao(torneioAtivo()); break;
+      case 'resumo-torneio': modalResumoTorneio(id ? porId(db.torneios, id) : torneioAtivo()); break;
       case 'tela-cheia': telaCheia(); break;
       case 'sair-painel':
         if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});

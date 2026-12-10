@@ -184,9 +184,28 @@ const SHOTS = process.env.SHOTS || '';
     await page.keyboard.press('x');
     await page.locator('.modal [data-m=sel]').first().click();
     await page.click('[data-m=confirmar]');
-    if (i < 20) { await page.waitForSelector('.modal .ok'); await page.keyboard.press('Escape'); }
+    if (i < 20) {
+      await page.waitForSelector('.toast.grande');
+      assert.strictEqual(await page.locator('.modal').count(), 0, 'modal fecha após eliminar');
+    }
+    if (i === 19) { // 3º lugar: ITM com prêmio e líquido
+      const txt = await page.locator('.toast.grande').last().textContent();
+      assert.match(txt, /3º lugar — prêmio R\$.*líquido/);
+      console.log('✓ mensagem temporária na eliminação ITM: "' + txt + '"');
+    }
   }
   await page.waitForSelector('.campeao');
+  assert.match(await page.textContent('.modal'), /Parabéns aos premiados/);
+  assert.strictEqual(await page.locator('.modal tbody tr').count(), 3);
+  console.log('✓ tela de parabéns com os 3 premiados');
+  await shot('08b-parabens');
+  await page.click('.modal [data-m=resumo]');
+  const resumo = await page.locator('.modal').last().textContent();
+  assert.match(resumo, /Duração/); assert.match(resumo, /Níveis jogados/);
+  assert.strictEqual(await page.locator('.modal').last().locator('tbody tr').count(), 22);
+  await shot('08c-resumo');
+  console.log('✓ resumo do torneio com duração, níveis e 22 jogadores por posição');
+  await page.keyboard.press('Escape');
   await shot('08-campeao');
   const status = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].status);
   assert.strictEqual(status, 'finalizado');

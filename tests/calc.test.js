@@ -162,6 +162,12 @@ test('Ajuste 5: rebuys e add-ons não aumentam y; média de fichas', () => {
   assert.strictEqual(C.mediaFichas(C.contagens([]), vals), null);
 });
 
+test('Gasto do jogador: buy-in + rebuys + add-on', () => {
+  const vals = C.valoresTorneio({ buyin: 100, estrutura: estrutura() });
+  assert.strictEqual(C.gastoJogadorC({ buyins: 1, rebuys: 2, addons: 1 }, vals), 40000);
+  assert.strictEqual(C.gastoJogadorC({ buyins: 1, rebuys: 0, addons: 0 }, vals), 10000);
+});
+
 test('Breaks: a cada N e manual; tempo até o próximo break', () => {
   const e = estrutura();
   assert.deepStrictEqual(Array.from(C.breaksAposNiveis(e)), [4]);
