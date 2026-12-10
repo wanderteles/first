@@ -2097,14 +2097,39 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   }
 
   /* --------------------------------- L: log --------------------------------- */
+  // Categorias do log (inferidas pelo texto, então valem também para logs antigos).
+  var CATEGORIAS_LOG = ['Buy-in', 'Rebuy', 'Add-On', 'Eliminação', 'Mesas', 'Diretor', 'Níveis e sistema'];
+  function categoriaLog(msg) {
+    if (/^Rebuy/.test(msg)) return 'Rebuy';
+    if (/^Add-on/.test(msg)) return 'Add-On';
+    if (/ eliminado em |^Torneio finalizado/.test(msg)) return 'Eliminação';
+    if (/^Mesa |^Sorteio de mesas|^Rebalanceamento|^Jogador acomodado/.test(msg)) return 'Mesas';
+    if (/^Jogador entrou|^Jogador removido/.test(msg)) return 'Buy-in';
+    if (/^Diretor|^Relógio (pausado|retomado)|^Torneio iniciado|^Torneio aberto/.test(msg)) return 'Diretor';
+    return 'Níveis e sistema';
+  }
+
   function modalLog(t) {
-    abrirModal({
+    var ativos = {};
+    var cfg = abrirModal({
       titulo: 'Log do torneio (L)', fecharNoTopo: true,
       render: function () {
-        var log = t.aoVivo.log.slice().reverse();
-        return '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Evento</th></tr></thead><tbody>' + log.map(function (l) {
-          return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td>' + esc(l.msg) + '</td></tr>';
-        }).join('') + '</tbody></table>';
+        var cont = {};
+        t.aoVivo.log.forEach(function (l) { var c = categoriaLog(l.msg); cont[c] = (cont[c] || 0) + 1; });
+        var algum = Object.keys(ativos).some(function (k) { return ativos[k]; });
+        return '<div class="linha nao-imprimir" style="margin-bottom:.8em;gap:.5em"><button class="pequeno' + (algum ? '' : ' primario') + '" data-m="todas">Todas (' + t.aoVivo.log.length + ')</button>' +
+          CATEGORIAS_LOG.map(function (c) {
+            return '<button class="pequeno' + (ativos[c] ? ' primario' : '') + '" data-m="cat" data-cat="' + esc(c) + '"' + (cont[c] ? '' : ' disabled') + '>' + esc(c) + ' (' + (cont[c] || 0) + ')</button>';
+          }).join('') + '</div><p class="dica" style="margin-top:0">Clique nas categorias para filtrar (dá para combinar várias).</p>' +
+          '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Categoria</th><th>Evento</th></tr></thead><tbody>' +
+          t.aoVivo.log.slice().reverse().filter(function (l) { return !algum || ativos[categoriaLog(l.msg)]; }).map(function (l) {
+            return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td style="white-space:nowrap" class="dica">' + esc(categoriaLog(l.msg)) +
+              '</td><td>' + esc(l.msg) + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      },
+      acoes: {
+        todas: function () { ativos = {}; cfg.redesenhar(); },
+        cat: function (b) { var c = b.getAttribute('data-cat'); ativos[c] = !ativos[c]; cfg.redesenhar(); }
       }
     });
   }

@@ -193,6 +193,15 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ eliminações até o campeão; torneio finalizado');
   await page.keyboard.press('Escape');
   await page.keyboard.press('l');
+  const todas = await page.locator('.modal tbody tr').count();
+  await page.click('.modal [data-m=cat][data-cat="Rebuy"]');
+  const linhasRebuy = await page.$$eval('.modal tbody tr td:last-child', tds => tds.map(td => td.textContent));
+  assert.ok(linhasRebuy.length >= 1 && linhasRebuy.length < todas);
+  assert.ok(linhasRebuy.every(t => t.startsWith('Rebuy:')));
+  await page.click('.modal [data-m=cat][data-cat="Eliminação"]');
+  const combinadas = await page.locator('.modal tbody tr').count();
+  assert.ok(combinadas > linhasRebuy.length);
+  console.log('✓ log filtra por categoria (' + todas + ' → ' + linhasRebuy.length + ' só rebuy → ' + combinadas + ' rebuy + eliminação)');
   await shot('09-log');
 
   assert.deepStrictEqual(rede, [], 'nenhuma requisição de rede');
