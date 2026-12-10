@@ -1694,7 +1694,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             av.jogadores.push(j);
             if (av.mesasSorteadas) acomodar(t, j);
             registrar(t, 'Jogador entrou: ' + j.nome + (j.mesa ? ' (' + ondeSenta(j) + ')' : ''));
-            if (j.rebuys) registrar(t, 'Rebuy na inscrição: ' + j.nome + ' (' + j.rebuys + ')');
+            if (j.rebuys) registrar(t, textoLogRebuy(j.nome, j.rebuys, j.rebuys) + ' (na inscrição)');
             if (j.addons) registrar(t, 'Add-on na inscrição: ' + j.nome);
             novos.push(j);
           });
@@ -1781,6 +1781,9 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   }
 
   /* -------------------------------- R: rebuy -------------------------------- */
+  // Formato pedido para o log: "Rebuy: <nome> | Qtd <agora> | Total Rebuys <total do jogador>"
+  function textoLogRebuy(nome, qtd, total) { return 'Rebuy: ' + nome + ' | Qtd ' + qtd + ' | Total Rebuys ' + total; }
+
   function modalRebuy(t) {
     var av = t.aoVivo, e = t.estrutura, vals = C.valoresTorneio(t);
     var st = { busca: '', id: null, qtd: 1, conf: false };
@@ -1790,13 +1793,16 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
       render: function () {
         var ctx = ctxRegras(t);
         var geral = C.regraRebuy(e, ctx, null, 1);
-        if (!geral.ok) return '<div class="erro">' + esc(geral.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        var info = '<div class="ok" style="font-size:1.15em">Valor do rebuy: <b>' + brl(vals.rebuyValor) + '</b> · ' + num(vals.rebuyFichas) + ' fichas' +
+          (e.rebuy.duploPermitido ? ' &nbsp;|&nbsp; Duplo: <b>' + brl(vals.rebuyValor * 2) + '</b> · ' + num(vals.rebuyFichas * 2) + ' fichas' : '') +
+          '<div class="dica">Até o nível ' + e.rebuy.ateNivel + ' · ' + (e.rebuy.limiteModo === 'n' ? 'máximo ' + e.rebuy.limiteN + ' por jogador' : 'sem limite por jogador') + '</div></div>';
+        if (!geral.ok) return info + '<div class="erro">' + esc(geral.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
         if (st.id === null) {
-          return '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
+          return info + '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
             '<div id="m-lista">' + listaSeletor(av, st.busca, 'sel') + '</div>';
         }
         var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctx, j, st.qtd);
-        var h = '<h3>' + esc(j.nome) + ' <span class="dica">· ' + esc(ondeSenta(j)) + ' · rebuys feitos: ' + (j.rebuys || 0) +
+        var h = info + '<h3>' + esc(j.nome) + ' <span class="dica">· ' + esc(ondeSenta(j)) + ' · rebuys feitos: ' + (j.rebuys || 0) +
           (e.rebuy.limiteModo === 'n' ? ' de ' + e.rebuy.limiteN : '') + '</span></h3>';
         h += '<div class="linha"><label><input type="radio" name="qtd" value="1" data-campo="qtd"' + (st.qtd === 1 ? ' checked' : '') + '> Rebuy simples — ' + brl(vals.rebuyValor) + ' · ' + num(vals.rebuyFichas) + ' fichas</label>';
         if (e.rebuy.duploPermitido) h += '<label><input type="radio" name="qtd" value="2" data-campo="qtd"' + (st.qtd === 2 ? ' checked' : '') + '> Rebuy duplo — ' + brl(vals.rebuyValor * 2) + ' · ' + num(vals.rebuyFichas * 2) + ' fichas (conta 2)</label>';
@@ -1820,7 +1826,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
           var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctxRegras(t), j, st.qtd);
           if (!chk.ok) { cfg.redesenhar(); return; }
           j.rebuys = (j.rebuys || 0) + st.qtd;
-          registrar(t, (st.qtd === 2 ? 'Rebuy duplo: ' : 'Rebuy: ') + j.nome + ' (total ' + j.rebuys + ')');
+          registrar(t, textoLogRebuy(j.nome, st.qtd, j.rebuys));
           salvar(); renderAoVivo(); fecharModal(cfg);
           toast((st.qtd === 2 ? 'Rebuy duplo' : 'Rebuy') + ' registrado para ' + j.nome + '.', 'ok');
         }
@@ -1840,7 +1846,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         var grupos = {};
         ativos.forEach(function (j) { var k = j.mesa || 0; (grupos[k] = grupos[k] || []).push(j); });
         var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length;
-        var h = '<p>Add-on: <b>' + brl(vals.addonValor) + '</b> por <b>' + num(vals.addonFichas) + '</b> fichas, 1 por jogador.</p><div class="linha" style="margin-bottom:.6em"><button data-m="todos" autofocus>Marcar todos</button><button data-m="nenhum">Desmarcar todos</button></div>';
+        var h = '<p>Add-on: <b>' + brl(vals.addonValor) + '</b> por <b>' + num(vals.addonFichas) + '</b> fichas, 1 por jogador. Marque quantos jogadores quiser e confirme uma vez só.</p><div class="linha" style="margin-bottom:.6em"><button data-m="todos" autofocus>Marcar todos</button><button data-m="nenhum">Desmarcar todos</button></div>';
         Object.keys(grupos).map(Number).sort(function (a, c) { return (a || 999) - (c || 999); }).forEach(function (m) {
           h += '<div class="grupo-mesa"><h4>' + (m ? 'Mesa ' + m : 'Sem mesa') + ' <button class="pequeno" data-m="mesa" data-mesa="' + m + '">marcar mesa</button></h4><div class="jog-btns">';
           grupos[m].sort(function (a, c) { return (a.assento || 0) - (c.assento || 0); }).forEach(function (j) {
@@ -1853,10 +1859,11 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         h += '<div class="modal-rodape"><button data-m="fechar">Cancelar</button><button class="primario" data-m="confirmar"' + (n ? '' : ' disabled') + '>Confirmar add-on (' + n + ' · ' + brl(vals.addonValor * n) + ')</button></div>';
         return h;
       },
-      aoChange: function (el) { if (el.dataset.id) { marcados[el.dataset.id] = el.checked; cfg.redesenhar(); } },
+      // Marcar vários: não redesenha a cada clique (mantém a rolagem), só atualiza o botão.
+      aoChange: function (el) { if (el.dataset.id) { marcados[el.dataset.id] = el.checked; atualizarBotaoAddon(); } },
       acoes: {
         todos: function () { marcarAddon(null); },
-        nenhum: function () { marcados = {}; cfg.redesenhar(); },
+        nenhum: function () { marcados = {}; redesenharAddon(); },
         mesa: function (b) { marcarAddon(Number(b.dataset.mesa)); },
         confirmar: function () {
           var ctx = ctxRegras(t), feitos = [];
@@ -1878,7 +1885,13 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         if (mesa !== null && (j.mesa || 0) !== mesa) return;
         if (C.regraAddon(e, et, ctx, j).ok) marcados[j.id] = true;
       });
-      cfg.redesenhar();
+      redesenharAddon();
+    }
+    function redesenharAddon() { var y = cfg.corpo.scrollTop; cfg.corpo.innerHTML = cfg.render(); cfg.corpo.scrollTop = y; }
+    function atualizarBotaoAddon() {
+      var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length, b = $('[data-m=confirmar]', cfg.corpo);
+      if (!b) return;
+      b.disabled = !n; b.textContent = 'Confirmar add-on (' + n + ' · ' + brl(vals.addonValor * n) + ')';
     }
   }
 

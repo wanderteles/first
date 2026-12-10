@@ -79,22 +79,22 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ remover jogador do torneio (22 inscritos)');
   await page.keyboard.press('Escape');
 
-  // Rebalanceamento: tira 2 da mesa 1 e põe na mesa 3 (8/8/7 → 6/8/8 após remoção de 1)
+  // Rebalanceamento: destino = mesa com menos jogadores; move 1 da mesa mais cheia
   await page.keyboard.press('t');
-  await page.selectOption('.modal select[data-campo=destino]', '3');
-  const origem1 = page.locator('.modal .grupo-mesa', { hasText: 'Mesa 1 (' }).locator('input[data-rb]');
-  const antesM3 = av.jogadores.filter(j => j.mesa === 3).length;
-  const livres = 9 - antesM3;
-  const qtd = Math.min(2, livres);
-  for (let i = 0; i < qtd; i++) await origem1.nth(i).check();
+  const conta = m => av.jogadores.filter(j => j.mesa === m).length;
+  const destino = [1, 2, 3].sort((x, y) => conta(x) - conta(y))[0];
+  await page.selectOption('.modal select[data-campo=destino]', String(destino));
+  const antesM3 = conta(destino);
+  const qtd = 1;
+  await page.locator('.modal input[data-rb]').first().check();
   await page.click('[data-m=mover]');
   av = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo);
-  assert.strictEqual(av.jogadores.filter(j => j.mesa === 3).length, antesM3 + qtd);
+  assert.strictEqual(av.jogadores.filter(j => j.mesa === destino).length, antesM3 + qtd);
   const seats = av.jogadores.filter(j => j.mesa).map(j => j.mesa + '-' + j.assento);
   assert.strictEqual(new Set(seats).size, seats.length, 'sem assento repetido');
   assert.ok(av.log.some(l => /Rebalanceamento/.test(l.msg)));
   await shot('04b-rebalancear');
-  console.log('✓ rebalanceamento moveu ' + qtd + ' jogador(es) para a mesa 3');
+  console.log('✓ rebalanceamento moveu ' + qtd + ' jogador para a mesa ' + destino);
   await page.keyboard.press('Escape');
 
   // Início
@@ -120,9 +120,14 @@ const SHOTS = process.env.SHOTS || '';
   const premTxt = async () => (await page.textContent('.av-esq .av-stat.bloco b'));
   const p0 = await premTxt();
   await page.keyboard.press('r');
+  assert.match(await page.textContent('.modal .ok'), /Valor do rebuy: R\$\s*100,00/);
+  console.log('✓ tela de rebuy mostra o valor configurado');
   await page.locator('.modal [data-m=sel]').first().click();
   await page.check('.modal input[data-campo=conf]');
   await page.click('[data-m=confirmar]');
+  const logRb = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.log.map(l => l.msg).filter(m => m.startsWith('Rebuy:')).pop());
+  assert.match(logRb, /^Rebuy: .+ \| Qtd 1 \| Total Rebuys 1$/);
+  console.log('✓ log do rebuy: "' + logRb + '"');
   const p1 = await premTxt();
   assert.notStrictEqual(p0, p1);
   assert.strictEqual(await totalDe(), 1);
@@ -134,6 +139,11 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ avançar nível pede confirmação (cancelar mantém o nível)');
   for (let i = 0; i < 4; i++) { await page.keyboard.press('Shift+ArrowRight'); await page.click('[data-m=sim]'); }
   await page.keyboard.press('a');
+  const caixas = page.locator('.modal input[type=checkbox][data-id]');
+  for (let i = 0; i < 3; i++) await caixas.nth(i).check();
+  assert.match(await page.textContent('.modal [data-m=confirmar]'), /\(3 /);
+  assert.strictEqual(await page.locator('.modal input[type=checkbox][data-id]:checked').count(), 3);
+  console.log('✓ add-on: vários jogadores marcados de uma vez');
   await page.click('[data-m=todos]');
   await page.click('[data-m=confirmar]');
   const p2 = await premTxt();
