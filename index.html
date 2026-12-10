@@ -136,12 +136,15 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 .av-stat span{color:#9fb0c3;font-size:2.2vh}
 .av-stat b{font-size:3.4vh;font-variant-numeric:tabular-nums}
 .av-stat.grande b{font-size:4.4vh;color:var(--acento)}
+.av-stat.destaque-lbl{gap:.6vw}
+.av-stat.destaque-lbl span{font-size:3.6vh;color:#e8edf3;font-weight:700;white-space:nowrap}
+.av-stat.destaque-lbl b{white-space:nowrap}
 .av-stat.bloco{flex-direction:column;align-items:flex-start}
 .av-stat.bloco b{align-self:flex-end}
 .av-titulo{color:#9fb0c3;font-size:2vh;text-transform:uppercase;letter-spacing:.08em;margin:1.2vh 0 .6vh}
 .av-lista{overflow-y:auto;flex:1;min-height:0;margin:0;padding:0;list-style:none}
 .av-premios{flex:0 1 auto;max-height:34vh}
-.av-mesas{display:grid;grid-template-columns:1fr 1fr;gap:.2vh 1vw;margin:0;padding:0;list-style:none;overflow-y:auto;min-height:0;flex:0 1 auto;align-content:start}
+.av-mesas{margin-top:.6vh!important;display:grid;grid-template-columns:1fr 1fr;gap:.2vh 1vw;margin:0;padding:0;list-style:none;overflow-y:auto;min-height:0;flex:0 1 auto;align-content:start}
 .av-mesas li{display:flex;justify-content:space-between;font-size:2.3vh;font-variant-numeric:tabular-nums}
 .av-mesas li span{color:#9fb0c3}
 .av-mesas li.desig b{color:var(--amarelo)}
@@ -944,7 +947,8 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var fundo = document.createElement('div');
     fundo.className = 'modal-fundo';
     fundo.innerHTML = '<div class="modal ' + (cfg.classe || '') + '" role="dialog" aria-modal="true"><div class="modal-topo"><h2>' + esc(cfg.titulo) +
-      '</h2><button class="fechar" data-m="fechar" title="Fechar (Esc)">×</button></div><div class="modal-corpo"></div></div>';
+      '</h2>' + (cfg.fecharNoTopo ? '<button class="primario" data-m="fechar" title="Fechar (Esc)">Fechar</button>' : '<button class="fechar" data-m="fechar" title="Fechar (Esc)">×</button>') +
+      '</div><div class="modal-corpo"></div></div>';
     cfg.el = fundo;
     cfg.corpo = $('.modal-corpo', fundo);
     cfg.redesenhar = function (foco) {
@@ -1446,10 +1450,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     h += '<aside class="av-esq"><div class="av-stat grande bloco"><span>Premiação total</span><b>' + brlC(res.arr.totalC) + '</b></div>' +
       '<div class="av-titulo">Premiação prevista' + (res.premiados ? ' · ' + res.premiados + ' ' + plural(res.premiados, 'pago', 'pagos') : '') + '</div><ol class="av-lista av-premios">' +
       (res.premiados ? res.premiosC.map(function (c, i) { return '<li><span>' + ordinal(i + 1) + '</span><b>' + brlC(c) + '</b></li>'; }).join('') : '<li><span>Aguardando inscrições</span></li>') + '</ol>' +
-      '<div class="av-stat grande" style="margin-top:1vh"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
+      '<div class="av-stat grande destaque-lbl" style="margin-top:1vh"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
       '<div class="av-stat"><span>Buy-ins</span><b>' + res.cont.buyins + '</b></div><div class="av-stat"><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
       '<div class="av-stat"><span>Add-ons</span><b>' + res.cont.addons + '</b></div>' +
-      '<div class="av-titulo">Mesas' + (av.mesasSorteadas ? ' · ' + av.mesas.length : '') + '</div>' +
+      '<div class="av-stat grande destaque-lbl" style="margin-top:1vh"><span>Mesas ativas</span><b>' + (av.mesasSorteadas ? av.mesas.length : '—') + '</b></div>' +
       (av.mesasSorteadas && av.mesas.length ? '<ol class="av-mesas">' + av.mesas.slice().sort(function (x, y) { return x - y; }).map(function (m) {
         var n = porMesa[m] || 0, d = maxM - minM >= 2 && (n === maxM || n === minM);
         return '<li class="' + (d ? 'desig' : '') + '"><span>Mesa ' + m + '</span><b>' + n + '</b></li>';
@@ -1999,7 +2003,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             '</select></label><button class="perigo" data-m="fecharMesa">Fechar e redistribuir</button><span style="flex:1"></span>';
         }
         if (!av.iniciado) h += '<button data-m="resortear">Sortear novamente</button>';
-        h += '<button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        h += '<button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
         return h;
       },
       aoChange: function (el) {
@@ -2082,12 +2086,12 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   /* --------------------------------- L: log --------------------------------- */
   function modalLog(t) {
     abrirModal({
-      titulo: 'Log do torneio (L)',
+      titulo: 'Log do torneio (L)', fecharNoTopo: true,
       render: function () {
         var log = t.aoVivo.log.slice().reverse();
         return '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Evento</th></tr></thead><tbody>' + log.map(function (l) {
           return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td>' + esc(l.msg) + '</td></tr>';
-        }).join('') + '</tbody></table><div class="modal-rodape"><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        }).join('') + '</tbody></table>';
       }
     });
   }
@@ -2107,16 +2111,27 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     });
   }
 
+  // Ponto único de autorização do diretor. Hoje pede confirmação; no futuro pedirá senha.
+  function autorizarDiretor(titulo, mensagemHtml) {
+    return confirmar(titulo, mensagemHtml, titulo);
+  }
+
   function comandoDiretor(tecla) {
     var t = torneioAtivo();
     if (!t || t.aoVivo.finalizado) return;
-    var av = t.aoVivo, n = etapasDe(t).length;
-    if (tecla === 'ArrowRight') {
-      if (av.idx < n - 1) irParaEtapa(t, av.idx + 1, 'Diretor avançou');
-      else irParaEtapa(t, av.idx, 'Diretor repetiu o último nível');
-    } else if (tecla === 'ArrowLeft') {
-      if (av.idx > 0) irParaEtapa(t, av.idx - 1, 'Diretor voltou');
-      else irParaEtapa(t, 0, 'Diretor reiniciou a etapa');
+    var av = t.aoVivo, et = etapasDe(t), n = et.length, alvo, motivo, titulo;
+    if (tecla === 'ArrowRight' || tecla === 'ArrowLeft') {
+      if (tecla === 'ArrowRight') {
+        alvo = av.idx < n - 1 ? av.idx + 1 : av.idx;
+        motivo = av.idx < n - 1 ? 'Diretor avançou' : 'Diretor repetiu o último nível';
+        titulo = av.idx < n - 1 ? 'Avançar etapa' : 'Repetir o último nível';
+      } else {
+        alvo = av.idx > 0 ? av.idx - 1 : 0;
+        motivo = av.idx > 0 ? 'Diretor voltou' : 'Diretor reiniciou a etapa';
+        titulo = av.idx > 0 ? 'Voltar etapa' : 'Reiniciar a etapa';
+      }
+      autorizarDiretor(titulo, 'Sair de <b>' + esc(descricaoEtapa(et[av.idx])) + '</b> (' + C.formatarMs(restante(av)) + ' restantes) e ir para <b>' + esc(descricaoEtapa(et[alvo])) +
+        '</b> com o tempo cheio (' + et[alvo].durMs / 60000 + ' min)?').then(function (ok) { if (ok) irParaEtapa(t, alvo, motivo); });
     } else if (tecla === 'ArrowUp') ajustarRelogio(t, 60000);
     else if (tecla === 'ArrowDown') ajustarRelogio(t, -60000);
   }

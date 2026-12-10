@@ -115,13 +115,37 @@ const SHOTS = process.env.SHOTS || '';
 
   // Rebuy acima do limite (aceite 4, via UI): limite ilimitado no padrão, então testamos após o nível
   // Avança até o nível 5 com Shift+→ (níveis 1-4 + break = 5 passos)
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  // Rebuy e add-on entram na premiação total e nos pagamentos
+  const totalDe = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.jogadores.reduce((s, j) => s + j.rebuys + j.addons, 0)));
+  const premTxt = async () => (await page.textContent('.av-esq .av-stat.bloco b'));
+  const p0 = await premTxt();
+  await page.keyboard.press('r');
+  await page.locator('.modal [data-m=sel]').first().click();
+  await page.check('.modal input[data-campo=conf]');
+  await page.click('[data-m=confirmar]');
+  const p1 = await premTxt();
+  assert.notStrictEqual(p0, p1);
+  assert.strictEqual(await totalDe(), 1);
+  console.log('✓ rebuy reflete na premiação: ' + p0.trim() + ' → ' + p1.trim());
+  // Avançar exige confirmação: cancelar não muda o nível
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.click('[data-m=nao]');
+  assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.idx), 0);
+  console.log('✓ avançar nível pede confirmação (cancelar mantém o nível)');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Shift+ArrowRight'); await page.click('[data-m=sim]'); }
+  await page.keyboard.press('a');
+  await page.click('[data-m=todos]');
+  await page.click('[data-m=confirmar]');
+  const p2 = await premTxt();
+  assert.notStrictEqual(p1, p2);
+  console.log('✓ add-on reflete na premiação: ' + p1.trim() + ' → ' + p2.trim());
+  await page.keyboard.press('Shift+ArrowRight'); await page.click('[data-m=sim]');
   await page.keyboard.press('r');
   const msg = await page.textContent('.modal .erro');
   assert.match(msg, /até o nível 4/);
   console.log('✓ aceite 4: rebuy após o nível permitido bloqueado → "' + msg.trim() + '"');
   await page.keyboard.press('Escape');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+  for (let i = 0; i < 5; i++) { await page.keyboard.press('Shift+ArrowLeft'); await page.click('[data-m=sim]'); }
 
   // Pausa com P
   await page.keyboard.press('p');
