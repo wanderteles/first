@@ -424,6 +424,24 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
     return numOu(j.buyins, 1) * centavos(vals.buyin) + numOu(j.rebuys, 0) * centavos(vals.rebuyValor) + numOu(j.addons, 0) * centavos(vals.addonValor);
   }
 
+  /*
+   * Classificação pela ORDEM REAL das eliminações (data/hora, como no log), e não pelo
+   * "restantes" gravado na hora: inscrições tardias e remoções depois de uma eliminação
+   * deixavam esse número desatualizado. Quem ainda joga fica no topo (posição null se
+   * houver mais de um); o último eliminado vem logo abaixo e o primeiro eliminado é o último.
+   * Retorna [{ jogador, posicao }] do 1º ao último.
+   */
+  function classificacao(jogadores) {
+    var vivos = (jogadores || []).filter(function (j) { return !j.eliminado; });
+    var elim = (jogadores || []).filter(function (j) { return j.eliminado; }).slice().sort(function (a, b) {
+      return numOu(b.horaEliminacao, 0) - numOu(a.horaEliminacao, 0) || numOu(b.ordemEliminacao, 0) - numOu(a.ordemEliminacao, 0) ||
+        numOu(a.posicaoFinal, 0) - numOu(b.posicaoFinal, 0);
+    });
+    var out = vivos.map(function (j) { return { jogador: j, posicao: vivos.length === 1 ? 1 : null }; });
+    elim.forEach(function (j, i) { out.push({ jogador: j, posicao: vivos.length + i + 1 }); });
+    return out;
+  }
+
   function fichasEmJogo(cont, vals) {
     return cont.buyins * vals.stack + cont.rebuys * vals.rebuyFichas + cont.addons * vals.addonFichas;
   }
@@ -745,7 +763,7 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
     valoresTorneio: valoresTorneio, ultimoNivelRebuy: ultimoNivelRebuy, limiteInscricaoTardia: limiteInscricaoTardia,
     regraInscricao: regraInscricao, regraRebuy: regraRebuy, janelaAddon: janelaAddon,
     descricaoJanelaAddon: descricaoJanelaAddon, regraAddon: regraAddon,
-    contagens: contagens, arrecadacao: arrecadacao, gastoJogadorC: gastoJogadorC, fichasEmJogo: fichasEmJogo, mediaFichas: mediaFichas,
+    contagens: contagens, arrecadacao: arrecadacao, gastoJogadorC: gastoJogadorC, classificacao: classificacao, fichasEmJogo: fichasEmJogo, mediaFichas: mediaFichas,
     pctFaixa: pctFaixa, qtdPremiados: qtdPremiados, percentuais: percentuais,
     distribuirPremios: distribuirPremios, premiosValidos: premiosValidos, resumoPremiacao: resumoPremiacao,
     embaralhar: embaralhar, tamanhosEquilibrados: tamanhosEquilibrados, sortearMesas: sortearMesas,
@@ -1597,7 +1615,8 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
 
   function finalizarTorneio(t) {
     var av = t.aoVivo, vivos = av.jogadores.filter(function (j) { return !j.eliminado; });
-    if (vivos.length === 1) vivos[0].posicaoFinal = 1;
+    // Posições finais recalculadas pela ordem real das eliminações (data/hora).
+    C.classificacao(av.jogadores).forEach(function (x) { if (x.posicao) x.jogador.posicaoFinal = x.posicao; });
     if (av.fimEtapaEm !== null && av.fimEtapaEm !== undefined) { av.msRestantes = Math.max(0, av.fimEtapaEm - Date.now()); av.fimEtapaEm = null; }
     av.finalizado = true; av.avisoRetomada = false; av.fimReal = Date.now();
     t.status = 'finalizado';
@@ -1949,7 +1968,8 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
           var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
           var pos = res.cont.restantes, premio = pos <= res.premiados ? res.premiosC[pos - 1] : 0;
           var lugar = j.mesa ? ondeSenta(j) : '';
-          j.eliminado = true; j.posicaoFinal = pos; j.horaEliminacao = Date.now();
+          av.seqEliminacao = (av.seqEliminacao || 0) + 1;
+          j.eliminado = true; j.posicaoFinal = pos; j.horaEliminacao = Date.now(); j.ordemEliminacao = av.seqEliminacao;
           j.mesaAnterior = j.mesa; j.assentoAnterior = j.assento; j.mesa = null; j.assento = null;
           var gasto = gastoC(t, j);
           registrar(t, j.nome + ' eliminado em ' + ordinal(pos) + ' lugar' + (premio ? ' (prêmio ' + brlC(premio) + ', líquido ' + brlC(premio - gasto) + ')' : '') + (lugar ? ' — ' + lugar + ' liberado' : ''));
@@ -1979,17 +1999,18 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
   function modalParabens(t) {
     $('#toasts').innerHTML = '';
     var av = t.aoVivo, res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
-    var itm = av.jogadores.filter(function (j) { return j.posicaoFinal && j.posicaoFinal <= res.premiados; }).sort(function (a, b) { return a.posicaoFinal - b.posicaoFinal; });
-    var campeao = itm[0];
+    var itm = C.classificacao(av.jogadores).filter(function (x) { return x.posicao && x.posicao <= res.premiados; })
+      .map(function (x) { return { j: x.jogador, pos: x.posicao }; });
+    var campeao = itm[0] && itm[0].pos === 1 ? itm[0].j : null;
     abrirModal({
       titulo: 'Fim de torneio — ' + t.nome, classe: 'imprimivel',
       render: function () {
         return (campeao ? '<div class="campeao">🏆 Campeão: <b>' + esc(campeao.nome) + '</b></div>' : '') +
           '<div class="parabens">Parabéns aos premiados!</div>' +
           '<table><thead><tr><th>Posição</th><th>Jogador</th><th class="num">Prêmio</th><th class="num">Gasto</th><th class="num">Prêmio líquido</th></tr></thead><tbody>' +
-          itm.map(function (j) {
-            var p = res.premiosC[j.posicaoFinal - 1], g = gastoC(t, j);
-            return '<tr style="font-size:1.15em"><td>' + ordinal(j.posicaoFinal) + '</td><td><b>' + esc(j.nome) + '</b></td><td class="num"><b>' + brlC(p) + '</b></td><td class="num">' + brlC(g) + '</td>' + saldoTd(p - g) + '</tr>';
+          itm.map(function (x) {
+            var j = x.j, p = res.premiosC[x.pos - 1], g = gastoC(t, j);
+            return '<tr style="font-size:1.15em"><td>' + ordinal(x.pos) + '</td><td><b>' + esc(j.nome) + '</b></td><td class="num"><b>' + brlC(p) + '</b></td><td class="num">' + brlC(g) + '</td>' + saldoTd(p - g) + '</tr>';
           }).join('') + '</tbody></table><p class="dica">Premiação total ' + brlC(res.arr.totalC) + ' · ' + res.cont.entradas + ' jogadores · ' + res.cont.rebuys + ' rebuys · ' + res.cont.addons + ' add-ons</p>' +
           '<div class="modal-rodape"><button data-m="resumo">Resumo do torneio</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
       },
@@ -2005,19 +2026,17 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
     var fim = av.fimReal || Date.now();
     var dur = av.inicioReal ? fim - av.inicioReal : 0;
     var niveis = av.iniciado ? C.nivelEfetivo(et, av.idx) : 0;
-    var ord = av.jogadores.slice().sort(function (a, b) {
-      var pa = a.posicaoFinal || (a.eliminado ? 9999 : 0), pb = b.posicaoFinal || (b.eliminado ? 9999 : 0);
-      return pa - pb;
-    });
+    var ord = C.classificacao(av.jogadores);
     var totG = 0, totP = 0;
     abrirModal({
       titulo: 'Resumo do torneio — ' + t.nome, classe: 'imprimivel',
       render: function () {
         totG = 0; totP = 0;
-        var linhas = ord.map(function (j) {
-          var p = j.posicaoFinal && j.posicaoFinal <= res.premiados ? res.premiosC[j.posicaoFinal - 1] : 0, g = gastoC(t, j);
+        var linhas = ord.map(function (x) {
+          var j = x.jogador, p = x.posicao && x.posicao <= res.premiados ? res.premiosC[x.posicao - 1] : 0, g = gastoC(t, j);
           totG += g; totP += p;
-          return '<tr><td>' + (j.posicaoFinal ? ordinal(j.posicaoFinal) : 'jogando') + '</td><td>' + esc(j.nome) + '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') +
+          return '<tr><td>' + (x.posicao ? ordinal(x.posicao) : 'jogando') + '</td><td>' + esc(j.nome) + '</td><td style="white-space:nowrap">' +
+            (j.eliminado && j.horaEliminacao ? hora(j.horaEliminacao) : (x.posicao === 1 ? 'campeão' : '—')) + '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') +
             '</td><td class="num">' + (p ? '<b>' + brlC(p) + '</b>' : '—') + '</td><td class="num">' + brlC(g) + '</td>' + saldoTd(p - g) + '</tr>';
         }).join('');
         return (av.finalizado ? '' : '<div class="aviso">Torneio em andamento: números parciais.</div>') +
@@ -2030,9 +2049,9 @@ td.pos{color:var(--acento)} td.neg{color:var(--vermelho)}
           '<div><span>Arrecadação</span><b>' + brlC(res.arr.brutoC) + '</b></div>' +
           '<div><span>Rake</span><b>' + brlC(res.arr.rakeC) + '</b></div>' +
           '<div><span>Premiação</span><b>' + brlC(res.arr.totalC) + '</b>' + (res.arr.cobreGarantido ? '<span>garantido</span>' : '') + '</div></div>' +
-          '<h3>Jogadores por posição (do vencedor ao primeiro eliminado)</h3>' +
-          '<table><thead><tr><th>Posição</th><th>Jogador</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Prêmio</th><th class="num">Gasto</th><th class="num">Saldo</th></tr></thead><tbody>' +
-          linhas + '</tbody><tfoot><tr><th colspan="4">Totais</th><th class="num">' + brlC(totP) + '</th><th class="num">' + brlC(totG) + '</th><th class="num">' + brlC(totP - totG) + '</th></tr></tfoot></table>' +
+          '<h3>Jogadores por posição (do vencedor ao primeiro eliminado, pela hora da eliminação)</h3>' +
+          '<table><thead><tr><th>Posição</th><th>Jogador</th><th>Saída</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Prêmio</th><th class="num">Gasto</th><th class="num">Saldo</th></tr></thead><tbody>' +
+          linhas + '</tbody><tfoot><tr><th colspan="5">Totais</th><th class="num">' + brlC(totP) + '</th><th class="num">' + brlC(totG) + '</th><th class="num">' + brlC(totP - totG) + '</th></tr></tfoot></table>' +
           '<div class="modal-rodape"><button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
       },
       acoes: { imprimir: function () { window.print(); } }

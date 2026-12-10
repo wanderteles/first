@@ -223,6 +223,41 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ log filtra por categoria (' + todas + ' → ' + linhasRebuy.length + ' só rebuy → ' + combinadas + ' rebuy + eliminação)');
   await shot('09-log');
 
+  // Relatório final x log: eliminação, depois inscrição tardia, depois mais eliminações
+  await page.keyboard.press('Escape');
+  await page.click('[data-action=sair-painel]');
+  await page.click('[data-action=novo-torneio]');
+  await page.fill('[data-path=nome]', 'Ordem de saída');
+  await page.click('[data-action=salvar-torneio]');
+  await page.click('[data-action=abrir-torneio]');
+  const inscrever = async nomes => {
+    await page.keyboard.press('b');
+    for (let i = 0; i < nomes.length; i++) {
+      const c = page.locator('.modal input[data-campo=nome]').last();
+      await c.fill(nomes[i]);
+      if (i < nomes.length - 1) await c.press('Enter');
+    }
+    await page.click('[data-m=confirmar]');
+    await page.keyboard.press('Escape');
+  };
+  const eliminar = async nome => {
+    await page.keyboard.press('x');
+    await page.fill('.modal input[data-campo=busca]', nome);
+    await page.locator('.modal [data-m=sel]').first().click();
+    await page.click('[data-m=confirmar]');
+    await page.waitForTimeout(20);
+  };
+  await inscrever(['Ana', 'Beto', 'Caio', 'Duda']);
+  await page.click('[data-action=iniciar-torneio]'); await page.click('[data-m=sim]');
+  await eliminar('Ana');
+  await inscrever(['Eva', 'Fabio']);
+  for (const n of ['Beto', 'Caio', 'Duda', 'Eva']) await eliminar(n);
+  await page.waitForSelector('.campeao');
+  await page.click('.modal [data-m=resumo]');
+  const ordem = await page.locator('.modal').last().locator('tbody tr').evaluateAll(trs => trs.map(tr => tr.children[0].textContent + ' ' + tr.children[1].textContent));
+  assert.deepStrictEqual(ordem, ['1º Fabio', '2º Eva', '3º Duda', '4º Caio', '5º Beto', '6º Ana']);
+  console.log('✓ relatório final segue a ordem do log mesmo com inscrição tardia: ' + ordem.join(', '));
+
   assert.deepStrictEqual(rede, [], 'nenhuma requisição de rede');
   console.log('✓ aceite 9: nenhuma requisição de rede');
   assert.deepStrictEqual(erros, [], 'sem erros de JS');
