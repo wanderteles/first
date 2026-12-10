@@ -116,22 +116,23 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 .mesa-card li .ass{color:var(--txt2);width:2.2em;text-align:right}
 .campeao{text-align:center;font-size:2.2em;margin:.3em 0 .6em}
 .campeao b{color:var(--amarelo)}
-.toasts{position:fixed;bottom:9vh;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:.5em;z-index:100;pointer-events:none}
+.toasts{position:fixed;top:14vh;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:.5em;z-index:100;pointer-events:none}
 .toast{background:var(--bg3);border:1px solid var(--borda);border-radius:8px;padding:.7em 1.1em;font-size:1.05em;box-shadow:0 4px 18px rgba(0,0,0,.5)}
 .toast.erro{border-color:var(--vermelho)}
 .toast.ok{border-color:var(--acento)}
 
 /* ---------- Painel ao vivo ---------- */
 .ao-vivo{position:fixed;inset:0;display:grid;grid-template-columns:23vw 1fr 23vw;grid-template-rows:auto 1fr auto;grid-template-areas:"topo topo topo" "esq centro dir" "rodape rodape rodape";background:#07090c;color:#f5f7fa;font-size:2.1vh;overflow:hidden}
-.av-topo{grid-area:topo;display:flex;align-items:center;gap:2vw;padding:1.2vh 2vw;background:#0f141b;border-bottom:2px solid #263241}
-.av-nome{font-size:4.2vh;font-weight:800;line-height:1.1}
-.av-gar{font-size:2.6vh;color:var(--amarelo);font-weight:700}
-.av-jogo{font-size:2.6vh;color:#b8c7d9;flex:1;text-align:center}
-.av-hora{font-size:4.2vh;font-variant-numeric:tabular-nums;font-weight:700}
+.av-topo{grid-area:topo;display:flex;align-items:center;gap:1.6vw;padding:1vh 1.6vw;background:#0f141b;border-bottom:2px solid #263241}
+.av-nome{font-size:5.6vh;font-weight:800;line-height:1.05}
+.av-logo{height:10vh;width:auto;flex:none}
+.av-gar{font-size:3.6vh;color:var(--amarelo);font-weight:700}
+.av-jogo{font-size:3.8vh;font-weight:600;color:#d0dceb;flex:1;text-align:center}
+.av-hora{font-size:5.6vh;font-variant-numeric:tabular-nums;font-weight:700}
 .av-esq,.av-dir{background:#0c1117;padding:1.5vh 1.2vw;overflow:hidden;display:flex;flex-direction:column;min-height:0}
 .av-esq{grid-area:esq;border-right:2px solid #1c2633}
 .av-dir{grid-area:dir;border-left:2px solid #1c2633}
-.av-stat{display:flex;justify-content:space-between;align-items:baseline;padding:.6vh 0;border-bottom:1px solid #1c2633}
+.av-stat{display:flex;justify-content:space-between;align-items:baseline;padding:.45vh 0;border-bottom:1px solid #1c2633}
 .av-stat span{color:#9fb0c3;font-size:2.2vh}
 .av-stat b{font-size:3.4vh;font-variant-numeric:tabular-nums}
 .av-stat.grande b{font-size:4.4vh;color:var(--acento)}
@@ -139,6 +140,11 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 .av-stat.bloco b{align-self:flex-end}
 .av-titulo{color:#9fb0c3;font-size:2vh;text-transform:uppercase;letter-spacing:.08em;margin:1.2vh 0 .6vh}
 .av-lista{overflow-y:auto;flex:1;min-height:0;margin:0;padding:0;list-style:none}
+.av-premios{flex:0 1 auto;max-height:34vh}
+.av-mesas{display:grid;grid-template-columns:1fr 1fr;gap:.2vh 1vw;margin:0;padding:0;list-style:none;overflow-y:auto;min-height:0;flex:0 1 auto;align-content:start}
+.av-mesas li{display:flex;justify-content:space-between;font-size:2.3vh;font-variant-numeric:tabular-nums}
+.av-mesas li span{color:#9fb0c3}
+.av-mesas li.desig b{color:var(--amarelo)}
 .av-premios li{display:flex;justify-content:space-between;font-size:2.7vh;padding:.35vh 0;font-variant-numeric:tabular-nums}
 .av-premios li span{color:#9fb0c3}
 .av-estr li{display:grid;grid-template-columns:2.2em 2.6em 1fr auto;gap:.4em;font-size:2.1vh;padding:.5vh .4vw;border-radius:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -594,6 +600,18 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     return { ok: true, movimentos: movs, mesasAtivas: outras };
   }
 
+  // Rebalanceamento manual: move os jogadores escolhidos para assentos livres sorteados da mesa destino.
+  function moverParaMesa(ids, destino, ocupacao, max, rng) {
+    var oc = (ocupacao[destino] || []).slice(), livres = [];
+    for (var s = 1; s <= max; s++) if (oc.indexOf(s) < 0) livres.push(s);
+    if (!ids.length) return { ok: false, motivo: 'Selecione pelo menos um jogador.' };
+    if (ids.length > livres.length) {
+      return { ok: false, motivo: 'A mesa ' + destino + ' tem só ' + livres.length + ' assento(s) livre(s) para ' + ids.length + ' jogador(es).' };
+    }
+    var sorteados = embaralhar(livres, rng);
+    return { ok: true, movimentos: ids.map(function (id, i) { return { id: id, mesa: destino, assento: sorteados[i] }; }) };
+  }
+
   function desequilibrio(ocupacao, mesasAtivas) {
     if (mesasAtivas.length < 2) return 0;
     var c = mesasAtivas.map(function (m) { return (ocupacao[m] || []).length; });
@@ -715,7 +733,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     pctFaixa: pctFaixa, qtdPremiados: qtdPremiados, percentuais: percentuais,
     distribuirPremios: distribuirPremios, premiosValidos: premiosValidos, resumoPremiacao: resumoPremiacao,
     embaralhar: embaralhar, tamanhosEquilibrados: tamanhosEquilibrados, sortearMesas: sortearMesas,
-    escolherAssento: escolherAssento, fecharMesa: fecharMesa, desequilibrio: desequilibrio,
+    escolherAssento: escolherAssento, fecharMesa: fecharMesa, moverParaMesa: moverParaMesa, desequilibrio: desequilibrio,
     validarEstrutura: validarEstrutura, validarTorneio: validarTorneio,
     migrar: migrar, validarDados: validarDados, formatarMs: formatarMs
   };
@@ -885,6 +903,16 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var el = $('#av-salvo');
     if (el) el.textContent = 'Último salvamento: ' + hora(agora);
   }
+
+  // Logotipo da casa (genérico, SVG embutido). Troque por outro SVG se quiser.
+  var LOGO_SVG = '<svg class="av-logo" viewBox="0 0 250 120" role="img" aria-label="Clube do Ás Poker"><defs><radialGradient id="lg-f" cx="50%" cy="45%" r="60%"><stop offset="0" stop-color="#2ea043"/><stop offset="1" stop-color="#0f4d22"/></radialGradient></defs>' +
+    '<circle cx="60" cy="60" r="56" fill="#b31b1b"/><g fill="#f5f5f5">' +
+    [0, 45, 90, 135, 180, 225, 270, 315].map(function (g) { return '<rect x="53" y="5" width="14" height="20" rx="3" transform="rotate(' + g + ' 60 60)"/>'; }).join('') +
+    '</g><circle cx="60" cy="60" r="38" fill="url(#lg-f)" stroke="#f5f5f5" stroke-width="3" stroke-dasharray="6 5"/>' +
+    '<path d="M60 34c-9 12-22 18-22 29 0 7 6 12 12 12 4 0 7-2 8-4-1 6-4 10-8 12h20c-4-2-7-6-8-12 1 2 4 4 8 4 6 0 12-5 12-12 0-11-13-17-22-29z" fill="#f5f5f5"/>' +
+    '<text x="128" y="52" fill="#e3b341" font-family="Georgia,serif" font-size="30" font-weight="700">CLUBE</text>' +
+    '<text x="128" y="84" fill="#e3b341" font-family="Georgia,serif" font-size="30" font-weight="700">DO ÁS</text>' +
+    '<text x="129" y="106" fill="#9fb0c3" font-family="system-ui,sans-serif" font-size="15" letter-spacing="4">POKER</text></svg>';
 
   /* ------------------------------ Estado da UI ------------------------------ */
   var ui = { view: 'inicio', draft: null, aoVivoId: null, preview: { participantes: 20, buyin: 100, garantido: 0 } };
@@ -1408,14 +1436,24 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
     var cls = 'ao-vivo' + (av.pausado ? ' pausado' : '') + (atual && atual.tipo === 'break' ? ' em-break' : '') + (av.finalizado ? ' finalizado' : '');
     var h = '<div class="' + cls + '" id="painel">';
-    h += '<header class="av-topo"><div><div class="av-nome">' + esc(t.nome) + '</div>' + (t.garantido.ativo ? '<div class="av-gar">Garantido ' + brl(t.garantido.valor) + '</div>' : '') +
+    h += '<header class="av-topo">' + LOGO_SVG + '<div><div class="av-nome">' + esc(t.nome) + '</div>' + (t.garantido.ativo ? '<div class="av-gar">Garantido ' + brl(t.garantido.valor) + '</div>' : '') +
       '</div><div class="av-jogo">' + esc(t.modalidade + ' · ' + t.tipo + ' · ' + t.velocidade) + '</div><div class="av-hora" id="av-hora">' + hora(Date.now()) + '</div></header>';
 
-    h += '<aside class="av-esq"><div class="av-stat grande"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
-      '<div class="av-stat"><span>Buy-ins</span><b>' + res.cont.buyins + '</b></div><div class="av-stat"><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
-      '<div class="av-stat"><span>Add-ons</span><b>' + res.cont.addons + '</b></div><div class="av-stat grande bloco"><span>Premiação</span><b>' + brlC(res.arr.totalC) + '</b></div>' +
+    var porMesa = {};
+    av.jogadores.forEach(function (j) { if (!j.eliminado && j.mesa) porMesa[j.mesa] = (porMesa[j.mesa] || 0) + 1; });
+    var contMesas = av.mesas.map(function (m) { return porMesa[m] || 0; });
+    var minM = contMesas.length ? Math.min.apply(null, contMesas) : 0, maxM = contMesas.length ? Math.max.apply(null, contMesas) : 0;
+    h += '<aside class="av-esq"><div class="av-stat grande bloco"><span>Premiação total</span><b>' + brlC(res.arr.totalC) + '</b></div>' +
       '<div class="av-titulo">Premiação prevista' + (res.premiados ? ' · ' + res.premiados + ' ' + plural(res.premiados, 'pago', 'pagos') : '') + '</div><ol class="av-lista av-premios">' +
-      (res.premiados ? res.premiosC.map(function (c, i) { return '<li><span>' + ordinal(i + 1) + '</span><b>' + brlC(c) + '</b></li>'; }).join('') : '<li><span>Aguardando inscrições</span></li>') + '</ol></aside>';
+      (res.premiados ? res.premiosC.map(function (c, i) { return '<li><span>' + ordinal(i + 1) + '</span><b>' + brlC(c) + '</b></li>'; }).join('') : '<li><span>Aguardando inscrições</span></li>') + '</ol>' +
+      '<div class="av-stat grande" style="margin-top:1vh"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
+      '<div class="av-stat"><span>Buy-ins</span><b>' + res.cont.buyins + '</b></div><div class="av-stat"><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
+      '<div class="av-stat"><span>Add-ons</span><b>' + res.cont.addons + '</b></div>' +
+      '<div class="av-titulo">Mesas' + (av.mesasSorteadas ? ' · ' + av.mesas.length : '') + '</div>' +
+      (av.mesasSorteadas && av.mesas.length ? '<ol class="av-mesas">' + av.mesas.slice().sort(function (x, y) { return x - y; }).map(function (m) {
+        var n = porMesa[m] || 0, d = maxM - minM >= 2 && (n === maxM || n === minM);
+        return '<li class="' + (d ? 'desig' : '') + '"><span>Mesa ' + m + '</span><b>' + n + '</b></li>';
+      }).join('') + '</ol>' : '<div class="dica">Mesas ainda não sorteadas (T)</div>') + '</aside>';
 
     h += '<section class="av-centro"><div class="av-estado" id="av-estado"></div><div class="av-nivel" id="av-nivel"></div><div class="av-relogio" id="av-relogio"></div>' +
       '<div id="av-blinds"></div><div class="av-media">Média de fichas: <b>' + (C.mediaFichas(res.cont, res.vals) === null ? '—' : num(C.mediaFichas(res.cont, res.vals))) + '</b></div>' +
@@ -1580,7 +1618,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             (av.mesasSorteadas ? '' : '<p class="dica">As mesas ainda não foram sorteadas. Use a tecla T para sortear.</p>') +
             '<div class="modal-rodape"><button data-m="mais">Inscrever mais</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
         }
-        if (!ins.ok) return '<div class="erro">' + esc(ins.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (!ins.ok) return '<div class="erro">' + esc(ins.motivo) + '</div><div class="modal-rodape"><button class="perigo" data-m="remover-jogadores">Remover jogador do torneio…</button><button data-m="fechar" autofocus>Fechar</button></div>';
         var rb = C.regraRebuy(e, ctx, { rebuys: 0, eliminado: false, nome: 'O jogador' }, 1);
         var ad = C.regraAddon(e, et, ctx, { addons: 0, eliminado: false });
         var h = '<p class="dica">Buy-in: <b>' + brl(vals.buyin) + '</b> (' + num(vals.stack) + ' fichas). Inscrição aberta até o nível ' + C.limiteInscricaoTardia(e) + '.</p>' +
@@ -1597,7 +1635,8 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         if (!ad.ok) h += '<div class="dica">Add-on indisponível: ' + esc(ad.motivo) + '</div>';
         if (erro) h += '<div class="erro">' + esc(erro) + '</div>';
         h += '<div class="modal-rodape"><button data-m="adicionar">+ jogador</button><span style="flex:1"></span><button data-m="fechar">Cancelar</button>' +
-          '<button class="primario" data-m="confirmar">Confirmar inscrições</button></div><p class="dica">Dica: Enter no campo nome adiciona outra linha.</p>';
+          '<button class="primario" data-m="confirmar">Confirmar inscrições</button></div><div class="linha" style="justify-content:space-between;margin-top:.6em"><span class="dica">Dica: depois de preencher nome e documento, Enter abre a próxima linha.</span>' +
+          '<button class="perigo pequeno" data-m="remover-jogadores">Remover jogador do torneio…</button></div>';
         return h;
       },
       aoInput: function (el) {
@@ -1608,15 +1647,19 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         else l[c] = el.value;
       },
       aoTecla: function (ev) {
-        if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.campo === 'nome') {
-          ev.preventDefault();
-          linhas.push({ nome: '', documento: '', rebuys: 0, addon: false });
-          cfg.redesenhar();
-        }
+        // Enter em qualquer campo da linha (nome, documento, rebuys, add-on) abre/vai para a próxima linha.
+        var d = ev.target.dataset || {};
+        if (ev.key !== 'Enter' || d.i === undefined || !d.campo) return;
+        ev.preventDefault();
+        var i = Number(d.i);
+        if (!linhas[i].nome.trim()) { var n = $('[data-i="' + i + '"][data-campo=nome]', cfg.corpo); if (n) n.focus(); toast('Preencha o nome antes de abrir uma nova linha.'); return; }
+        if (i === linhas.length - 1) { linhas.push({ nome: '', documento: '', rebuys: 0, addon: false }); cfg.redesenhar(); }
+        else { var prox = $('[data-i="' + (i + 1) + '"][data-campo=nome]', cfg.corpo); if (prox) prox.focus(); }
       },
       acoes: {
         adicionar: function () { linhas.push({ nome: '', documento: '', rebuys: 0, addon: false }); cfg.redesenhar(); },
         remover: function (b) { linhas.splice(+b.dataset.i, 1); cfg.redesenhar(); },
+        'remover-jogadores': function () { modalRemoverJogadores(t); },
         mais: function () { resultado = null; linhas = [{ nome: '', documento: '', rebuys: 0, addon: false }]; cfg.redesenhar(); },
         confirmar: function () {
           var ctx = ctxRegras(t);
@@ -1657,6 +1700,67 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         }
       }
     });
+  }
+
+  /* ------------------- Remover jogador (erro de cadastro) ------------------- */
+  function modalRemoverJogadores(t) {
+    var av = t.aoVivo, marcados = {}, busca = '';
+    var cfg = abrirModal({
+      titulo: 'Remover jogador do torneio',
+      render: function () {
+        var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
+        if (av.finalizado) return '<div class="erro">O torneio já foi finalizado.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (!ativos.length) return '<div class="vazio">Nenhum jogador ativo.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length;
+        return '<p class="dica">Use só para corrigir erros de cadastro. O jogador sai do torneio como se nunca tivesse entrado: o buy-in, os rebuys e o add-on dele deixam de contar na premiação. Para quem perdeu as fichas, use a eliminação (X).</p>' +
+          '<input data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
+          '<div id="m-lista">' + listaRemover() + '</div>' +
+          '<div class="modal-rodape"><button data-m="fechar">Cancelar</button><button class="perigo" data-m="remover"' + (n ? '' : ' disabled') + '>Remover selecionados (' + n + ')</button></div>';
+      },
+      aoInput: function (el) {
+        if (el.dataset.campo === 'busca') { busca = el.value; $('#m-lista', cfg.corpo).innerHTML = listaRemover(); }
+      },
+      aoChange: function (el) {
+        if (!el.dataset.id) return;
+        marcados[el.dataset.id] = el.checked;
+        var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length;
+        var b = $('[data-m=remover]', cfg.corpo);
+        b.disabled = !n; b.textContent = 'Remover selecionados (' + n + ')';
+      },
+      acoes: {
+        remover: function () {
+          var sel = av.jogadores.filter(function (j) { return marcados[j.id] && !j.eliminado; });
+          if (!sel.length) return;
+          var html = '<p>Remover <b>' + sel.length + ' ' + plural(sel.length, 'jogador', 'jogadores') + '</b> do torneio?</p><table><thead><tr><th>Jogador</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th></tr></thead><tbody>' +
+            sel.map(function (j) {
+              return '<tr><td>' + esc(j.nome) + '</td><td>' + esc(ondeSenta(j)) + '</td><td class="num">' + (j.rebuys ? '<b>' + j.rebuys + '</b>' : '0') + '</td><td class="num">' + (j.addons ? '<b>sim</b>' : 'não') + '</td></tr>';
+            }).join('') + '</tbody></table>';
+          var tot = sel.reduce(function (s, j) { return s + (j.rebuys || 0); }, 0), ad = sel.reduce(function (s, j) { return s + (j.addons || 0); }, 0);
+          if (tot || ad) html += '<div class="aviso">Também saem da contagem: ' + tot + ' rebuy(s) e ' + ad + ' add-on(s). A premiação será recalculada.</div>';
+          confirmar('Confirmar remoção', html, 'Remover ' + sel.length, true).then(function (ok) {
+            if (!ok) return;
+            var ids = sel.map(function (j) { return j.id; });
+            av.jogadores = av.jogadores.filter(function (j) { return ids.indexOf(j.id) < 0; });
+            sel.forEach(function (j) {
+              registrar(t, 'Jogador removido do torneio (correção de cadastro): ' + j.nome + (j.mesa ? ' — ' + ondeSenta(j) + ' liberado' : '') +
+                (j.rebuys ? ', ' + j.rebuys + ' rebuy(s)' : '') + (j.addons ? ', com add-on' : ''));
+            });
+            salvar(); renderAoVivo(); fecharModal(cfg);
+            toast(sel.length + ' ' + plural(sel.length, 'jogador removido', 'jogadores removidos') + '.', 'ok');
+          });
+        }
+      }
+    });
+    function listaRemover() {
+      var b = busca.trim().toLowerCase();
+      var ativos = av.jogadores.filter(function (j) { return !j.eliminado && (!b || j.nome.toLowerCase().indexOf(b) >= 0 || String(j.documento || '').toLowerCase().indexOf(b) >= 0); });
+      if (!ativos.length) return '<div class="vazio">Ninguém encontrado.</div>';
+      return '<table><thead><tr><th></th><th>Jogador</th><th>Documento</th><th>Lugar</th><th class="num">Rebuys</th><th class="num">Add-on</th></tr></thead><tbody>' +
+        ativos.map(function (j) {
+          return '<tr><td><input type="checkbox" data-id="' + j.id + '"' + (marcados[j.id] ? ' checked' : '') + '></td><td>' + esc(j.nome) + '</td><td>' + esc(j.documento) + '</td><td>' + esc(ondeSenta(j)) +
+            '</td><td class="num">' + (j.rebuys || 0) + '</td><td class="num">' + (j.addons ? 'sim' : '—') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }
   }
 
   // Coloca o jogador na mesa com menos gente, em assento livre sorteado. Abre mesa nova se todas estiverem cheias.
@@ -1863,7 +1967,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   }
 
   function modalMesas(t) {
-    var av = t.aoVivo, movs = null, erro = '';
+    var av = t.aoVivo, movs = null, erro = '', rb = { destino: null, marcados: {} }, tituloMovs = 'Redistribuição';
     var cfg = abrirModal({
       titulo: 'Mesas (T) — ' + t.nome, classe: 'imprimivel',
       render: function () {
@@ -1877,7 +1981,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         }
         var h = '';
         if (movs) {
-          h += '<div class="ok"><b>Redistribuição:</b><table><tbody>' + movs.map(function (m) {
+          h += '<div class="ok"><b>' + tituloMovs + ':</b><table><tbody>' + movs.map(function (m) {
             var j = jogadorPorId(av, m.id);
             return '<tr><td>' + esc(j.nome) + '</td><td>→ <b>Mesa ' + m.mesa + ' / Assento ' + m.assento + '</b></td></tr>';
           }).join('') + '</tbody></table></div>';
@@ -1888,6 +1992,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         if (semMesa.length) h += '<div class="aviso">' + semMesa.length + ' jogador(es) sem mesa. <button data-m="acomodar">Acomodar agora</button></div>';
         if (erro) h += '<div class="erro">' + esc(erro) + '</div>';
         h += gradeMesas(t);
+        if (av.mesas.length > 1) h += secaoRebalancear();
         h += '<div class="modal-rodape nao-imprimir">';
         if (av.mesas.length > 1) {
           h += '<label>Fechar mesa <select data-campo="fechar">' + av.mesas.slice().sort(function (a, b) { return a - b; }).map(function (m) { return '<option value="' + m + '">Mesa ' + m + '</option>'; }).join('') +
@@ -1897,7 +2002,25 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         h += '<button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
         return h;
       },
+      aoChange: function (el) {
+        if (el.dataset.campo === 'destino') { rb.destino = Number(el.value); rb.marcados = {}; cfg.redesenhar(); }
+        else if (el.dataset.rb) {
+          rb.marcados[el.dataset.rb] = el.checked;
+          var n = Object.keys(rb.marcados).filter(function (k) { return rb.marcados[k]; }).length, b = $('[data-m=mover]', cfg.corpo);
+          b.disabled = !n; b.textContent = 'Mover ' + n + ' para a mesa ' + rb.destino;
+        }
+      },
       acoes: {
+        mover: function () {
+          var ids = av.jogadores.filter(function (j) { return rb.marcados[j.id] && !j.eliminado && j.mesa && j.mesa !== rb.destino; }).map(function (j) { return j.id; });
+          var r = C.moverParaMesa(ids, rb.destino, ocupacao(av), t.maxPorMesa, Math.random);
+          if (!r.ok) { erro = r.motivo; cfg.redesenhar(); return; }
+          var txt = r.movimentos.map(function (m) { var j = jogadorPorId(av, m.id); return j.nome + ' M' + j.mesa + '/A' + j.assento + ' → M' + m.mesa + '/A' + m.assento; });
+          r.movimentos.forEach(function (m) { var j = jogadorPorId(av, m.id); j.mesa = m.mesa; j.assento = m.assento; });
+          registrar(t, 'Rebalanceamento de mesas: ' + txt.join(', '));
+          movs = r.movimentos; tituloMovs = 'Jogadores movidos'; erro = ''; rb.marcados = {}; rb.destino = null;
+          salvar(); renderAoVivo(); cfg.redesenhar();
+        },
         sortear: function () { sortear(); },
         resortear: function () {
           confirmar('Sortear novamente?', 'Todos os jogadores receberão novas mesas e assentos.', 'Sortear novamente').then(function (ok) { if (ok) sortear(); });
@@ -1917,12 +2040,35 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             r.movimentos.forEach(function (m) { var j = jogadorPorId(av, m.id); j.mesa = m.mesa; j.assento = m.assento; });
             av.mesas = r.mesasAtivas;
             registrar(t, 'Mesa ' + mesa + ' fechada: ' + (r.movimentos.length ? r.movimentos.map(function (m) { return jogadorPorId(av, m.id).nome + ' → M' + m.mesa + '/A' + m.assento; }).join(', ') : 'sem jogadores'));
-            movs = r.movimentos; erro = '';
+            movs = r.movimentos; tituloMovs = 'Redistribuição'; erro = ''; rb.destino = null; rb.marcados = {};
             salvar(); renderAoVivo(); cfg.redesenhar();
           });
         }
       }
     });
+    function secaoRebalancear() {
+      var oc = ocupacao(av), mesas = av.mesas.slice().sort(function (x, y) { return x - y; });
+      var cont = function (m) { return (oc[m] || []).length; };
+      if (rb.destino === null || mesas.indexOf(rb.destino) < 0) {
+        rb.destino = mesas.reduce(function (best, m) { return cont(m) < cont(best) ? m : best; }, mesas[0]);
+      }
+      var alvo = cont(rb.destino), maior = Math.max.apply(null, mesas.map(cont));
+      var origens = mesas.filter(function (m) { return m !== rb.destino && cont(m) > alvo; }).sort(function (x, y) { return cont(y) - cont(x) || x - y; });
+      var sugestao = Math.max(0, Math.floor((maior - alvo) / 2));
+      var n = Object.keys(rb.marcados).filter(function (k) { return rb.marcados[k]; }).length;
+      var h = '<div class="secao nao-imprimir"><h3>Rebalancear mesas</h3><div class="linha"><label>Mover para <select data-campo="destino">' +
+        mesas.map(function (m) { return '<option value="' + m + '"' + (m === rb.destino ? ' selected' : '') + '>Mesa ' + m + ' (' + cont(m) + ' jogadores, ' + (t.maxPorMesa - cont(m)) + ' livres)</option>'; }).join('') +
+        '</select></label>' + (sugestao ? '<span class="dica">Sugestão: mover ' + sugestao + ' jogador(es) da mesa mais cheia (' + maior + ').</span>' : '<span class="dica">Mesas já equilibradas em relação a esta.</span>') + '</div>';
+      if (!origens.length) h += '<div class="dica">Nenhuma mesa tem mais jogadores que a mesa ' + rb.destino + '.</div>';
+      origens.forEach(function (m) {
+        var js = av.jogadores.filter(function (j) { return !j.eliminado && j.mesa === m; }).sort(function (x, y) { return x.assento - y.assento; });
+        h += '<div class="grupo-mesa"><h4>Mesa ' + m + ' (' + js.length + ')</h4><div class="jog-btns">' + js.map(function (j) {
+          return '<label style="min-width:12em"><input type="checkbox" data-rb="' + j.id + '"' + (rb.marcados[j.id] ? ' checked' : '') + '> <span class="dica">A' + j.assento + '</span> ' + esc(j.nome) + '</label>';
+        }).join('') + '</div></div>';
+      });
+      h += '<div class="linha"><button class="primario" data-m="mover"' + (n ? '' : ' disabled') + '>Mover ' + n + ' para a mesa ' + rb.destino + '</button></div></div>';
+      return h;
+    }
     function sortear() {
       var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
       var r = C.sortearMesas(ativos.map(function (j) { return j.id; }), t.maxPorMesa, Math.random);

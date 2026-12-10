@@ -205,6 +205,15 @@ test('Fechar mesa: redistribui mantendo equilíbrio', () => {
   assert.strictEqual(cheio.ok, false);
 });
 
+test('Rebalancear: move para assentos livres da mesa destino', () => {
+  const r = C.moverParaMesa([1, 2], 3, { 3: [1, 2, 3] }, 5, Math.random);
+  assert.ok(r.ok);
+  const a = r.movimentos.map(m => m.assento).sort();
+  assert.deepStrictEqual(a, [4, 5]);
+  assert.strictEqual(C.moverParaMesa([1, 2, 3], 3, { 3: [1, 2, 3] }, 5, Math.random).ok, false);
+  assert.strictEqual(C.moverParaMesa([], 3, {}, 5, Math.random).ok, false);
+});
+
 test('Esquema: migração e validação de importação', () => {
   const d = C.migrar({ torneios: [] });
   assert.strictEqual(d.schemaVersion, 1);
