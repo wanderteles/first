@@ -1,0 +1,134 @@
+// Teste de ponta a ponta no navegador (opcional). Requer Playwright:
+//   npm i -D playwright && npx playwright install chromium && node tests/e2e.js
+// Abre o index.html via file:// e verifica os critérios de aceite 5, 6, 7, 8 e 9.
+'use strict';
+const { chromium } = require('playwright');
+const path = require('path');
+const assert = require('assert');
+
+const URL = 'file://' + path.join(__dirname, '..', 'index.html');
+const SHOTS = process.env.SHOTS || '';
+
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  const rede = [], erros = [];
+  page.on('request', r => { if (!r.url().startsWith('file:') && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) rede.push(r.url()); });
+  page.on('pageerror', e => erros.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') erros.push(m.text()); });
+  const shot = async n => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, n + '.png') }); };
+
+  await page.goto(URL);
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await shot('01-inicio');
+
+  // Cadastro de torneio, ajustando um nível (aceite 5)
+  await page.click('[data-action=novo-torneio]');
+  await page.fill('[data-path=nome]', 'Torneio de Quinta');
+  await page.fill('[data-path="estrutura.niveis.0.small"]', '25');
+  await page.fill('[data-path="estrutura.niveis.0.big"]', '50');
+  await page.selectOption('[data-path=velocidade]', 'Rápido');
+  await shot('02-cadastro');
+  await page.click('[data-action=salvar-torneio]');
+  const db = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')));
+  const est = db.estruturasTorneio[0], tor = db.torneios[0];
+  assert.strictEqual(est.niveis[0].small, 100, 'estrutura original intacta');
+  assert.strictEqual(est.niveis[0].tempoMin, 20);
+  assert.strictEqual(tor.estrutura.niveis[0].small, 25);
+  assert.strictEqual(tor.estrutura.niveis[0].tempoMin, 13, 'Rápido 0,67× de 20 = 13');
+  console.log('✓ aceite 5: ajuste no torneio não altera a estrutura original');
+  await shot('03-resumo');
+
+  // Abrir e inscrever 23 jogadores com B
+  await page.click('[data-action=abrir-torneio]');
+  await page.waitForSelector('#painel');
+  await page.keyboard.press('b');
+  for (let i = 1; i <= 23; i++) {
+    const campo = page.locator('.modal input[data-campo=nome]').last();
+    await campo.fill('Jogador ' + i);
+    if (i < 23) await campo.press('Enter');
+  }
+  await page.click('[data-m=confirmar]');
+  await page.waitForSelector('.modal .ok');
+  await page.keyboard.press('Escape');
+
+  // Sorteio (aceite 8)
+  await page.keyboard.press('t');
+  await page.click('[data-m=sortear]');
+  const tamanhos = await page.$$eval('.mesa-card ol', ols => ols.map(o => o.children.length));
+  assert.deepStrictEqual(tamanhos, [8, 8, 7]);
+  console.log('✓ aceite 8: 23 jogadores / máx 9 → 8/8/7');
+  await shot('04-mesas');
+  await page.keyboard.press('Escape');
+
+  // Início
+  await page.click('[data-action=iniciar-torneio]');
+  await page.click('[data-m=sim]');
+  await page.waitForTimeout(300);
+  await shot('05-painel');
+  assert.strictEqual(await page.$eval('#painel', el => el.classList.contains('pausado')), false);
+
+  // Aceite 7: digitar P no nome do modal B não pausa
+  await page.keyboard.press('b');
+  await page.locator('.modal input[data-campo=nome]').first().type('Pedro P');
+  const pausado = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.pausado);
+  assert.strictEqual(pausado, false);
+  assert.strictEqual(await page.$eval('#painel', el => el.classList.contains('pausado')), false);
+  console.log('✓ aceite 7: "P" no campo nome não pausa');
+  await page.keyboard.press('Escape');
+
+  // Rebuy acima do limite (aceite 4, via UI): limite ilimitado no padrão, então testamos após o nível
+  // Avança até o nível 5 com Shift+→ (níveis 1-4 + break = 5 passos)
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('r');
+  const msg = await page.textContent('.modal .erro');
+  assert.match(msg, /até o nível 4/);
+  console.log('✓ aceite 4: rebuy após o nível permitido bloqueado → "' + msg.trim() + '"');
+  await page.keyboard.press('Escape');
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+
+  // Pausa com P
+  await page.keyboard.press('p');
+  assert.strictEqual(await page.$eval('#painel', el => el.classList.contains('pausado')), true);
+  await shot('06-pausado');
+  await page.keyboard.press('p');
+
+  // Aceite 6: F5 no meio do nível → volta pausado com o tempo salvo
+  await page.waitForTimeout(1500);
+  const antes = await page.evaluate(() => { const t = JSON.parse(localStorage.getItem('fpt:v1')).torneios[0]; return t.aoVivo; });
+  await page.reload();
+  await page.waitForSelector('#painel');
+  const depois = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo);
+  assert.strictEqual(depois.pausado, true);
+  assert.strictEqual(depois.fimEtapaEm, null);
+  assert.ok(depois.msRestantes > 0 && depois.msRestantes <= antes.msRestantes);
+  assert.ok(depois.log.some(l => /retomado após interrupção/.test(l.msg)));
+  const relogio = await page.textContent('#av-relogio');
+  await shot('07-retomado');
+  console.log('✓ aceite 6: F5 restaura pausado em ' + relogio);
+  await page.keyboard.press('Escape');
+
+  // Eliminações até o campeão
+  await page.keyboard.press('p');
+  for (let i = 0; i < 22; i++) {
+    await page.keyboard.press('x');
+    await page.locator('.modal [data-m=sel]').first().click();
+    await page.click('[data-m=confirmar]');
+    if (i < 21) { await page.waitForSelector('.modal .ok'); await page.keyboard.press('Escape'); }
+  }
+  await page.waitForSelector('.campeao');
+  await shot('08-campeao');
+  const status = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].status);
+  assert.strictEqual(status, 'finalizado');
+  console.log('✓ eliminações até o campeão; torneio finalizado');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('l');
+  await shot('09-log');
+
+  assert.deepStrictEqual(rede, [], 'nenhuma requisição de rede');
+  console.log('✓ aceite 9: nenhuma requisição de rede');
+  assert.deepStrictEqual(erros, [], 'sem erros de JS');
+  console.log('✓ sem erros no console');
+  await browser.close();
+})().catch(e => { console.error('✗', e.message); process.exit(1); });

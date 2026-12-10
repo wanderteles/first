@@ -1,0 +1,2253 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreePokerTournament</title>
+<!--
+  FreePokerTournament v1 — controle de torneio de poker 100% offline, em um único arquivo.
+  Especificação: SPEC.md (no repositório).
+
+  DECISÕES TOMADAS EM PONTOS AMBÍGUOS
+  1. Dados: ficam no localStorage do navegador, chave "fpt:v1". No file:// eles dependem do
+     navegador E do caminho do arquivo. A tela inicial avisa e incentiva o backup .json.
+  2. Premiação: prioridade 1) soma exata, 2) estritamente decrescente, 3) último ≥ 1 buy-in
+     quando possível. Curva wᵢ = 1/iᵏ (k por estrutura, padrão 1). Para garantir o mínimo de
+     1 buy-in, a curva é "achatada" (mistura com distribuição igual) só o necessário. Se o
+     arredondamento ao múltiplo impedir 1) ou 2), o cálculo cai para centavos. O teto de 50%
+     do 1º vale a partir de 3 premiados (com 2 premiados a regra é 65%/35%).
+  3. Add-on: padrão é o break logo após o último nível de rebuy. Sem break ali, vale o nível
+     seguinte. Sem rebuy, vale o primeiro break (ou o nível 1, se não houver break).
+     Alternativa configurável: "até o nível X" (inclui o break logo após o nível X).
+  4. Durante um break, as regras (rebuy, inscrição tardia, add-on "até nível X") usam o nível
+     que acabou de terminar. Ex.: rebuy até o nível 4 ainda vale no break após o nível 4.
+  5. Jogadores x/y: y = entradas (inscritos). Rebuy e add-on não aumentam y. O nº de
+     premiados usa y.
+  6. Cada torneio guarda o próprio estado ao vivo (torneio.aoVivo), então dá para ter mais de
+     um torneio aberto. O relógio de todos os torneios em andamento continua contando.
+  7. A estrutura de um torneio fica bloqueada para edição depois que ele é iniciado. Os
+     controles do diretor (Shift+setas) continuam disponíveis.
+  8. Velocidade: recalcula os tempos a partir do tempo da estrutura base (campo tempoBaseMin).
+     Edições manuais de tempo são perdidas se a velocidade for trocada depois.
+  9. Fim da estrutura: o último nível para em 00:00 com aviso. Shift+→ repete o último nível.
+ 10. A posição final do eliminado é fixada na hora da eliminação (= restantes antes dela).
+     O prêmio exibido na classificação final usa os números finais do torneio.
+ 11. Rebuy exige torneio iniciado e jogador não eliminado. Rebuy feito no cadastro (tecla B)
+     segue as mesmas regras.
+ 12. Ao recarregar a página, o estado também é salvo no fechamento (pagehide) quando o
+     navegador permite; numa queda de energia vale o último salvamento automático.
+ 13. Novos jogadores com mesas já sorteadas: se todas as mesas estiverem cheias, uma nova
+     mesa é aberta automaticamente.
+
+  FORA DA V1: desfazer (Ctrl+Z). Toda ação pede confirmação e fica registrada no log.
+-->
+<style>
+:root{
+  --bg:#0e1116; --bg2:#161b22; --bg3:#1f2630; --borda:#2f3a48; --txt:#e8edf3; --txt2:#9fb0c3;
+  --acento:#3fb950; --acento2:#2ea043; --azul:#58a6ff; --amarelo:#e3b341; --vermelho:#f85149; --laranja:#f0883e;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:16px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--bg3);border:1px solid var(--borda);border-radius:6px;padding:.45em .9em;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--azul)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primario{background:var(--acento2);border-color:var(--acento);color:#fff;font-weight:600}
+button.perigo{background:#5a1d1d;border-color:var(--vermelho)}
+button.pequeno{padding:.2em .55em;font-size:.85em}
+input,select,textarea{background:var(--bg);border:1px solid var(--borda);border-radius:6px;padding:.4em .55em}
+input[type=number]{width:7.5em}
+input[type=checkbox],input[type=radio]{width:1.1em;height:1.1em;vertical-align:middle;accent-color:var(--acento)}
+input:focus,select:focus,button:focus-visible{outline:2px solid var(--azul);outline-offset:1px}
+label{display:inline-flex;gap:.4em;align-items:center}
+h1,h2,h3{margin:.2em 0 .5em}
+a{color:var(--azul)}
+.topo{display:flex;align-items:center;gap:1.5em;padding:.7em 1.2em;background:var(--bg2);border-bottom:1px solid var(--borda);position:sticky;top:0;z-index:5}
+.marca{font-weight:700;font-size:1.15em}
+.topo nav{display:flex;gap:.4em;flex-wrap:wrap}
+.topo nav button.ativo{border-color:var(--acento);background:#173320}
+main{padding:1.2em;max-width:1200px;margin:0 auto}
+.cartao{background:var(--bg2);border:1px solid var(--borda);border-radius:10px;padding:1em 1.2em;margin-bottom:1em}
+.linha{display:flex;gap:1em;flex-wrap:wrap;align-items:flex-end}
+.campo{display:flex;flex-direction:column;align-items:flex-start;gap:.25em;margin-bottom:.6em}
+.campo>span{font-size:.85em;color:var(--txt2)}
+.dica{font-size:.85em;color:var(--txt2)}
+.aviso{background:#3a2e0b;border:1px solid var(--amarelo);border-radius:8px;padding:.7em 1em;margin:.6em 0}
+.erro{background:#3b1515;border:1px solid var(--vermelho);border-radius:8px;padding:.7em 1em;margin:.6em 0}
+.ok{background:#11331b;border:1px solid var(--acento);border-radius:8px;padding:.7em 1em;margin:.6em 0}
+.destaque{background:#11331b;border:2px solid var(--acento);border-radius:10px;padding:1em 1.2em;margin-bottom:1em;display:flex;gap:1em;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.destaque b{font-size:1.2em}
+table{border-collapse:collapse;width:100%}
+th,td{padding:.35em .5em;border-bottom:1px solid var(--borda);text-align:left;vertical-align:middle}
+th{color:var(--txt2);font-weight:600;font-size:.85em}
+td.num,th.num{text-align:right}
+tr.break-row td{color:var(--amarelo);font-style:italic}
+.acoes{display:flex;gap:.3em;flex-wrap:wrap}
+.status{display:inline-block;padding:.1em .6em;border-radius:99px;font-size:.8em;border:1px solid var(--borda)}
+.status.cadastrado{color:var(--txt2)}
+.status.aberto{color:var(--azul);border-color:var(--azul)}
+.status.em-andamento{color:var(--acento);border-color:var(--acento)}
+.status.finalizado{color:var(--amarelo);border-color:var(--amarelo)}
+.grade2{display:grid;grid-template-columns:1fr 1fr;gap:1em}
+@media (max-width:900px){.grade2{grid-template-columns:1fr}}
+.secao{border-top:1px solid var(--borda);padding-top:.8em;margin-top:.8em}
+.tabela-niveis input[type=number]{width:6.5em}
+.vazio{color:var(--txt2);font-style:italic;padding:1em 0}
+
+/* ---------- Modais ---------- */
+.modal-fundo{position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:flex-start;justify-content:center;padding:4vh 2vw;z-index:50;overflow:auto}
+.modal{background:var(--bg2);border:1px solid var(--borda);border-radius:12px;width:min(980px,96vw);max-height:92vh;display:flex;flex-direction:column;font-size:18px;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.modal.estreito{width:min(560px,96vw)}
+.modal-topo{display:flex;justify-content:space-between;align-items:center;padding:.8em 1.2em;border-bottom:1px solid var(--borda)}
+.modal-topo h2{margin:0;font-size:1.3em}
+.modal-topo .fechar{font-size:1.4em;line-height:1;padding:.1em .5em}
+.modal-corpo{padding:1em 1.2em;overflow:auto}
+.modal-rodape{display:flex;gap:.6em;justify-content:flex-end;margin-top:1em;flex-wrap:wrap}
+.grupo-mesa{margin-bottom:.8em}
+.grupo-mesa h4{margin:.3em 0;color:var(--txt2)}
+.jog-btns{display:flex;flex-wrap:wrap;gap:.4em}
+.jog-btns button{min-width:11em;text-align:left}
+.mesas-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8em}
+.mesa-card{border:1px solid var(--borda);border-radius:8px;padding:.6em .8em;background:var(--bg)}
+.mesa-card h4{margin:0 0 .4em}
+.mesa-card ol{margin:0;padding-left:0;list-style:none}
+.mesa-card li{display:flex;gap:.5em;padding:.1em 0}
+.mesa-card li .ass{color:var(--txt2);width:2.2em;text-align:right}
+.campeao{text-align:center;font-size:2.2em;margin:.3em 0 .6em}
+.campeao b{color:var(--amarelo)}
+.toasts{position:fixed;bottom:9vh;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:.5em;z-index:100;pointer-events:none}
+.toast{background:var(--bg3);border:1px solid var(--borda);border-radius:8px;padding:.7em 1.1em;font-size:1.05em;box-shadow:0 4px 18px rgba(0,0,0,.5)}
+.toast.erro{border-color:var(--vermelho)}
+.toast.ok{border-color:var(--acento)}
+
+/* ---------- Painel ao vivo ---------- */
+.ao-vivo{position:fixed;inset:0;display:grid;grid-template-columns:23vw 1fr 23vw;grid-template-rows:auto 1fr auto;grid-template-areas:"topo topo topo" "esq centro dir" "rodape rodape rodape";background:#07090c;color:#f5f7fa;font-size:2.1vh;overflow:hidden}
+.av-topo{grid-area:topo;display:flex;align-items:center;gap:2vw;padding:1.2vh 2vw;background:#0f141b;border-bottom:2px solid #263241}
+.av-nome{font-size:4.2vh;font-weight:800;line-height:1.1}
+.av-gar{font-size:2.6vh;color:var(--amarelo);font-weight:700}
+.av-jogo{font-size:2.6vh;color:#b8c7d9;flex:1;text-align:center}
+.av-hora{font-size:4.2vh;font-variant-numeric:tabular-nums;font-weight:700}
+.av-esq,.av-dir{background:#0c1117;padding:1.5vh 1.2vw;overflow:hidden;display:flex;flex-direction:column;min-height:0}
+.av-esq{grid-area:esq;border-right:2px solid #1c2633}
+.av-dir{grid-area:dir;border-left:2px solid #1c2633}
+.av-stat{display:flex;justify-content:space-between;align-items:baseline;padding:.6vh 0;border-bottom:1px solid #1c2633}
+.av-stat span{color:#9fb0c3;font-size:2.2vh}
+.av-stat b{font-size:3.4vh;font-variant-numeric:tabular-nums}
+.av-stat.grande b{font-size:4.4vh;color:var(--acento)}
+.av-stat.bloco{flex-direction:column;align-items:flex-start}
+.av-stat.bloco b{align-self:flex-end}
+.av-titulo{color:#9fb0c3;font-size:2vh;text-transform:uppercase;letter-spacing:.08em;margin:1.2vh 0 .6vh}
+.av-lista{overflow-y:auto;flex:1;min-height:0;margin:0;padding:0;list-style:none}
+.av-premios li{display:flex;justify-content:space-between;font-size:2.7vh;padding:.35vh 0;font-variant-numeric:tabular-nums}
+.av-premios li span{color:#9fb0c3}
+.av-estr li{display:grid;grid-template-columns:2.2em 2.6em 1fr auto;gap:.4em;font-size:2.1vh;padding:.5vh .4vw;border-radius:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.av-estr li .ante{color:#8fa1b5;font-size:.85em}
+.av-estr li.brk{color:var(--amarelo);grid-template-columns:1fr auto}
+.av-estr li.passado{opacity:.35}
+.av-estr li.atual{background:#1d4728;outline:2px solid var(--acento);font-weight:800;font-size:2.6vh}
+.av-centro{grid-area:centro;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:1vh 1vw;min-width:0}
+.av-estado{font-size:3.2vh;font-weight:800;letter-spacing:.12em;min-height:4.2vh;color:var(--azul)}
+.av-nivel{font-size:6vh;font-weight:800;letter-spacing:.05em}
+.av-relogio{font-size:24vh;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.av-relogio.ultimo-minuto{color:var(--vermelho)}
+.av-blinds{font-size:8vh;font-weight:800;font-variant-numeric:tabular-nums;margin-top:.5vh}
+.av-ante{font-size:4.2vh;color:#c9d6e3;font-weight:700}
+.av-media{font-size:3.2vh;margin-top:1.5vh;color:#c9d6e3}
+.av-media b{color:#fff}
+.av-prox{font-size:2.8vh;color:#9fb0c3;margin-top:1.2vh}
+.av-tbreak{font-size:2.8vh;color:var(--amarelo);margin-top:.6vh}
+.av-alerta{font-size:2.4vh;background:#3a2e0b;border:1px solid var(--amarelo);border-radius:8px;padding:.6vh 1vw;margin-top:1vh}
+.av-rodape{grid-area:rodape;display:flex;align-items:center;gap:1vw;padding:.8vh 1.2vw;background:#0f141b;border-top:2px solid #263241;font-size:1.7vh}
+.av-rodape .legenda{flex:1;display:flex;flex-wrap:wrap;gap:.4vw;justify-content:center}
+.av-rodape .legenda button{font-size:1.6vh;padding:.3vh .6vw;background:#151c25}
+.av-rodape kbd{font-weight:800;color:var(--acento)}
+.av-salvo{color:#7d8da0;white-space:nowrap}
+.ao-vivo.em-break .av-nivel{color:var(--amarelo)}
+.ao-vivo.pausado{animation:pulso 1s ease-in-out infinite alternate}
+.ao-vivo.pausado .av-estado{color:#ffb070;font-size:6vh;min-height:7vh}
+@keyframes pulso{from{background:#07090c}to{background:#7a3a05}}
+.ao-vivo.pausado .av-esq,.ao-vivo.pausado .av-dir,.ao-vivo.pausado .av-topo,.ao-vivo.pausado .av-rodape{background:rgba(12,17,23,.75)}
+.ao-vivo.finalizado .av-estado{color:var(--amarelo)}
+@media (prefers-reduced-motion:reduce){.ao-vivo.pausado{animation:none;background:#5a2c06}}
+
+/* ---------- Impressão (grade de mesas / classificação) ---------- */
+@media print{
+  body{background:#fff;color:#000}
+  body *{visibility:hidden}
+  .modal.imprimivel,.modal.imprimivel *{visibility:visible}
+  .modal.imprimivel{position:absolute;left:0;top:0;width:100%;max-height:none;border:none;box-shadow:none;background:#fff;color:#000}
+  .modal.imprimivel .modal-corpo{overflow:visible}
+  .modal.imprimivel button,.modal.imprimivel .nao-imprimir{display:none!important}
+  .mesa-card{background:#fff;border-color:#000;break-inside:avoid}
+  .mesa-card li .ass{color:#000}
+  .modal-fundo{position:static;background:none;padding:0}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="modal-root"></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<input type="file" id="arquivo-import" accept=".json,application/json" hidden>
+<script id="fpt-calc">
+/* ==========================================================================
+   MÓDULO: REGRAS / CÁLCULOS (funções puras, sem DOM, testáveis no Node)
+   Valores monetários internos em CENTAVOS (inteiros) para a soma fechar exata.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+
+  var VERSAO_ESQUEMA = 1;
+  var VELOCIDADES = { 'Longo': 1.5, 'Normal': 1, 'Rápido': 0.67, 'Extra rápido': 0.5 };
+
+  function centavos(v) { var n = Number(v); return isFinite(n) ? Math.round(n * 100) : 0; }
+  function numOu(v, padrao) { var n = Number(v); return (v === '' || v === null || v === undefined || !isFinite(n)) ? padrao : n; }
+
+  function tempoComVelocidade(baseMin, velocidade) {
+    var m = VELOCIDADES[velocidade] || 1;
+    return Math.max(1, Math.round(numOu(baseMin, 1) * m));
+  }
+
+  /* ---------- Estrutura: breaks e etapas ---------- */
+  function breaksAposNiveis(estrutura) {
+    var n = (estrutura.niveis || []).length, b = estrutura.breaks || {}, out = [];
+    if (!(numOu(b.duracaoMin, 0) > 0)) return out;
+    if (b.modo === 'manual') {
+      (b.aposNiveis || []).forEach(function (x) {
+        x = Number(x);
+        if (x >= 1 && x < n && out.indexOf(x) < 0) out.push(x);
+      });
+      out.sort(function (a, c) { return a - c; });
+    } else {
+      var N = Math.floor(numOu(b.aCadaNiveis, 0));
+      if (N >= 1) for (var i = N; i < n; i += N) out.push(i);
+    }
+    return out;
+  }
+
+  // Lista linear de etapas (níveis e breaks) na ordem em que acontecem.
+  function montarEtapas(estrutura) {
+    var aposBreak = breaksAposNiveis(estrutura), etapas = [];
+    var durBreak = numOu((estrutura.breaks || {}).duracaoMin, 0);
+    (estrutura.niveis || []).forEach(function (nv, i) {
+      etapas.push({
+        tipo: 'nivel', nivel: i + 1, durMs: Math.max(1, numOu(nv.tempoMin, 1)) * 60000,
+        small: numOu(nv.small, 0), big: numOu(nv.big, 0), ante: numOu(nv.ante, 0)
+      });
+      if (aposBreak.indexOf(i + 1) >= 0) etapas.push({ tipo: 'break', aposNivel: i + 1, durMs: durBreak * 60000 });
+    });
+    return etapas;
+  }
+
+  // Nível que vale para as regras. Durante um break vale o nível anterior a ele
+  // (ex.: rebuy "até o nível 4" ainda vale no break logo após o nível 4).
+  function nivelEfetivo(etapas, idx) {
+    var e = etapas[idx];
+    if (!e) return 0;
+    return e.tipo === 'nivel' ? e.nivel : e.aposNivel;
+  }
+
+  function proximoNivel(etapas, idx) {
+    for (var j = idx + 1; j < etapas.length; j++) if (etapas[j].tipo === 'nivel') return etapas[j];
+    return null;
+  }
+
+  // Restante da etapa atual + níveis até o próximo break. null se não houver break à frente
+  // ou se a etapa atual já é um break.
+  function tempoAteProximoBreak(etapas, idx, msRestantes) {
+    if (!etapas[idx] || etapas[idx].tipo === 'break') return null;
+    var acc = Math.max(0, msRestantes);
+    for (var j = idx + 1; j < etapas.length; j++) {
+      if (etapas[j].tipo === 'break') return acc;
+      acc += etapas[j].durMs;
+    }
+    return null;
+  }
+
+  /* ---------- Valores e regras de rebuy / add-on / inscrição ---------- */
+  function valoresTorneio(t) {
+    var e = t.estrutura || {}, r = e.rebuy || {}, a = e.addon || {};
+    var buyin = numOu(t.buyin, 0), stack = numOu(e.stackInicial, 0);
+    return {
+      buyin: buyin,
+      stack: stack,
+      rebuyValor: r.valorModo === 'outro' ? numOu(r.valor, 0) : buyin,
+      rebuyFichas: r.fichasModo === 'outro' ? numOu(r.fichas, 0) : stack,
+      rebuyLimiteFichas: r.condicaoLimiteModo === 'outro' ? numOu(r.condicaoLimite, 0) : stack,
+      addonValor: a.valorModo === 'outro' ? numOu(a.valor, 0) : buyin,
+      addonFichas: numOu(a.fichas, 0)
+    };
+  }
+
+  function ultimoNivelRebuy(estrutura) {
+    var r = estrutura.rebuy || {};
+    if (!r.permitido) return 0;
+    return Math.max(0, Math.floor(numOu(r.ateNivel, 0)));
+  }
+
+  function limiteInscricaoTardia(estrutura) {
+    if (estrutura.inscricaoTardiaModo === 'nivel' && numOu(estrutura.inscricaoTardiaAteNivel, 0) > 0) {
+      return Math.floor(estrutura.inscricaoTardiaAteNivel);
+    }
+    var r = ultimoNivelRebuy(estrutura);
+    return r > 0 ? r : 3;
+  }
+
+  function regraInscricao(estrutura, iniciado, nivelEf) {
+    if (!iniciado) return { ok: true };
+    var lim = limiteInscricaoTardia(estrutura);
+    if (nivelEf > lim) {
+      return { ok: false, motivo: 'Inscrições encerradas: a inscrição tardia vai até o nível ' + lim + ' (agora: nível ' + nivelEf + ').' };
+    }
+    return { ok: true };
+  }
+
+  function regraRebuy(estrutura, ctx, jogador, qtd) {
+    var r = estrutura.rebuy || {};
+    qtd = qtd || 1;
+    if (!r.permitido) return { ok: false, motivo: 'Este torneio não permite rebuy.' };
+    if (!ctx.iniciado) return { ok: false, motivo: 'O torneio ainda não começou.' };
+    if (ctx.finalizado) return { ok: false, motivo: 'O torneio já foi finalizado.' };
+    if (jogador && jogador.eliminado) return { ok: false, motivo: 'Jogador já eliminado.' };
+    if (qtd === 2 && !r.duploPermitido) return { ok: false, motivo: 'Rebuy duplo não é permitido neste torneio.' };
+    var ate = ultimoNivelRebuy(estrutura);
+    if (ctx.nivelEf > ate) {
+      return { ok: false, motivo: 'Rebuy permitido somente até o nível ' + ate + ' (agora: nível ' + ctx.nivelEf + ').' };
+    }
+    if (r.limiteModo === 'n') {
+      var N = Math.floor(numOu(r.limiteN, 0)), feitos = jogador ? (jogador.rebuys || 0) : 0;
+      if (feitos + qtd > N) {
+        return {
+          ok: false,
+          motivo: 'Limite de ' + N + ' rebuy(s) por jogador. ' + (jogador ? (jogador.nome || 'O jogador') + ' já fez ' + feitos + '.' : '') +
+            (qtd === 2 && feitos + 1 <= N ? ' Um rebuy simples ainda é possível.' : '')
+        };
+      }
+    }
+    return { ok: true };
+  }
+
+  // Janela do add-on. Padrão (Ajuste 4): break logo após o último nível de rebuy;
+  // sem break nessa posição, durante o nível seguinte; sem rebuy, no primeiro break
+  // (ou no nível 1, se não houver break). Alternativa: "até o nível X".
+  function janelaAddon(estrutura, etapas, idx, iniciado) {
+    var a = estrutura.addon || {};
+    if (!a.permitido) return { ok: false, motivo: 'Este torneio não tem add-on.' };
+    if (!iniciado) return { ok: false, motivo: 'O torneio ainda não começou.' };
+    var e = etapas[idx];
+    if (!e) return { ok: false, motivo: 'Etapa inválida.' };
+    if (a.modo === 'ateNivel') {
+      var X = Math.floor(numOu(a.ateNivel, 0)), ne = nivelEfetivo(etapas, idx);
+      if (ne <= X) return { ok: true, descricao: 'até o fim do nível ' + X };
+      return { ok: false, motivo: 'Add-on permitido somente até o nível ' + X + ' (agora: nível ' + ne + ').' };
+    }
+    var desc = descricaoJanelaAddon(estrutura, etapas);
+    var alvo = indiceJanelaAddon(estrutura, etapas);
+    if (alvo === idx) return { ok: true, descricao: desc };
+    return { ok: false, motivo: 'Add-on disponível somente ' + desc + '.' };
+  }
+
+  function indiceJanelaAddon(estrutura, etapas) {
+    var R = ultimoNivelRebuy(estrutura), j;
+    if (R > 0) {
+      for (j = 0; j < etapas.length; j++) if (etapas[j].tipo === 'break' && etapas[j].aposNivel === R) return j;
+      for (j = 0; j < etapas.length; j++) if (etapas[j].tipo === 'nivel' && etapas[j].nivel === R + 1) return j;
+      return -1;
+    }
+    for (j = 0; j < etapas.length; j++) if (etapas[j].tipo === 'break') return j;
+    return etapas.length ? 0 : -1;
+  }
+
+  function descricaoJanelaAddon(estrutura, etapas) {
+    var a = estrutura.addon || {};
+    if (a.modo === 'ateNivel') return 'até o fim do nível ' + Math.floor(numOu(a.ateNivel, 0));
+    var i = indiceJanelaAddon(estrutura, etapas), e = etapas[i];
+    if (!e) return 'em nenhum momento (verifique a estrutura)';
+    return e.tipo === 'break' ? 'no break após o nível ' + e.aposNivel : 'durante o nível ' + e.nivel;
+  }
+
+  function regraAddon(estrutura, etapas, ctx, jogador) {
+    if (ctx.finalizado) return { ok: false, motivo: 'O torneio já foi finalizado.' };
+    var j = janelaAddon(estrutura, etapas, ctx.idx, ctx.iniciado);
+    if (!j.ok) return j;
+    if (jogador && jogador.eliminado) return { ok: false, motivo: 'Jogador já eliminado.' };
+    if (jogador && (jogador.addons || 0) >= 1) return { ok: false, motivo: 'Já fez add-on (limite de 1 por jogador).' };
+    return { ok: true };
+  }
+
+  /* ---------- Contagens, arrecadação e fichas ---------- */
+  // Ajuste 5: "entradas" (y) conta jogadores inscritos; rebuy/add-on não aumentam y.
+  function contagens(jogadores) {
+    var c = { entradas: 0, restantes: 0, buyins: 0, rebuys: 0, addons: 0 };
+    (jogadores || []).forEach(function (j) {
+      c.entradas++;
+      if (!j.eliminado) c.restantes++;
+      c.buyins += numOu(j.buyins, 1);
+      c.rebuys += numOu(j.rebuys, 0);
+      c.addons += numOu(j.addons, 0);
+    });
+    return c;
+  }
+
+  function arrecadacao(cont, vals, premiacao, garantido) {
+    var buyinsC = cont.buyins * centavos(vals.buyin);
+    var brutoC = buyinsC + cont.rebuys * centavos(vals.rebuyValor) + cont.addons * centavos(vals.addonValor);
+    var baseC = (premiacao && premiacao.rakeSobre === 'somenteBuyin') ? buyinsC : brutoC;
+    var rakeC = Math.round(baseC * numOu(premiacao && premiacao.rakePct, 0) / 100);
+    var liquidoC = brutoC - rakeC;
+    var garAtivo = !!(garantido && garantido.ativo);
+    var garC = garAtivo ? centavos(garantido.valor) : 0;
+    var totalC = garAtivo ? Math.max(liquidoC, garC) : liquidoC;
+    return { brutoC: brutoC, rakeC: rakeC, liquidoC: liquidoC, garantidoC: garC, totalC: totalC, cobreGarantido: totalC > liquidoC };
+  }
+
+  function fichasEmJogo(cont, vals) {
+    return cont.buyins * vals.stack + cont.rebuys * vals.rebuyFichas + cont.addons * vals.addonFichas;
+  }
+
+  function mediaFichas(cont, vals) {
+    if (!cont.restantes) return null;
+    return Math.round(fichasEmJogo(cont, vals) / cont.restantes);
+  }
+
+  /* ---------- Premiação ---------- */
+  function pctFaixa(participantes, faixas) {
+    var fs = (faixas || []).slice().sort(function (a, b) { return numOu(a.deJogadores, 0) - numOu(b.deJogadores, 0); });
+    var achou = null, i;
+    for (i = 0; i < fs.length; i++) {
+      var de = numOu(fs[i].deJogadores, 0), ate = numOu(fs[i].ateJogadores, 0);
+      if (ate <= 0) ate = Infinity;
+      if (participantes >= de && participantes <= ate) { achou = fs[i]; break; }
+    }
+    if (!achou) for (i = 0; i < fs.length; i++) if (numOu(fs[i].deJogadores, 0) <= participantes) achou = fs[i];
+    if (!achou && fs.length) achou = fs[0];
+    return achou ? numOu(achou.pctPagos, 0) : 15;
+  }
+
+  function qtdPremiados(participantes, faixas) {
+    if (participantes <= 0) return 0;
+    if (participantes === 1) return 1;
+    var pct = pctFaixa(participantes, faixas);
+    var n = Math.max(3, Math.ceil(participantes * pct / 100 - 1e-9));
+    return Math.min(n, participantes - 1);
+  }
+
+  function curva(n, k) {
+    var w = [], s = 0, i;
+    for (i = 1; i <= n; i++) { var x = 1 / Math.pow(i, k); w.push(x); s += x; }
+    return w.map(function (x) { return x / s; });
+  }
+
+  // Percentuais por posição (somam 1).
+  function percentuais(n, k) {
+    if (n <= 0) return [];
+    if (n === 1) return [1];
+    if (n === 2) return [0.65, 0.35];
+    if (n === 3) return [0.5, 0.3, 0.2];
+    var kk = numOu(k, 1);
+    if (!(kk > 0)) kk = 1;
+    var p = curva(n, kk);
+    if (p[0] > 0.5) { // reduz a inclinação até o 1º ficar ≤ 50%
+      var lo = 0, hi = kk;
+      for (var it = 0; it < 60; it++) {
+        var mid = (lo + hi) / 2;
+        if (curva(n, mid)[0] > 0.5) hi = mid; else lo = mid;
+      }
+      p = curva(n, lo);
+    }
+    return p;
+  }
+
+  function premiosValidos(r, totalC) {
+    var n = r.length, soma = 0;
+    for (var i = 0; i < n; i++) {
+      if (!(r[i] > 0) || r[i] !== Math.round(r[i])) return false;
+      if (i > 0 && !(r[i - 1] > r[i])) return false;
+      soma += r[i];
+    }
+    if (soma !== totalC) return false;
+    if (n >= 3 && r[0] * 2 > totalC) return false;
+    return true;
+  }
+
+  function arredondarPremios(pcts, totalC, m) {
+    var n = pcts.length, r = new Array(n), i, soma = 0;
+    for (i = 1; i < n; i++) r[i] = Math.max(m, Math.round(pcts[i] * totalC / m) * m);
+    for (i = n - 2; i >= 1; i--) if (r[i] <= r[i + 1]) r[i] = r[i + 1] + m; // estritamente decrescente
+    for (i = 1; i < n; i++) soma += r[i];
+    r[0] = totalC - soma; // sobra/falta do arredondamento vai para o 1º
+    if (n >= 3) {
+      var teto = Math.floor(totalC / 2);
+      if (r[0] > teto) { r[1] += r[0] - teto; r[0] = teto; } // não cabe no 1º: ajusta no 2º
+    }
+    return r;
+  }
+
+  /*
+   * Distribui a premiação total (centavos) entre n posições.
+   * Prioridade (Ajuste 2): 1) soma exata; 2) estritamente decrescente; 3) último ≥ 1 buy-in quando possível.
+   * O arredondamento ao múltiplo é mantido quando dá; se impedir 1) ou 2), cai para centavos.
+   */
+  function distribuirPremios(totalC, n, opts) {
+    opts = opts || {};
+    totalC = Math.round(totalC);
+    if (n <= 0) return [];
+    if (totalC <= 0) { var z = []; for (var q = 0; q < n; q++) z.push(0); return z; }
+    if (n === 1) return [totalC];
+    var base = percentuais(n, opts.k);
+    var buyinC = Math.round(opts.buyinC || 0);
+    var t0 = 0;
+    if (n > 3 && buyinC > 0) {
+      var b = buyinC / totalC, u = 1 / n, ult = base[n - 1];
+      if (ult < b && b < u) t0 = (b - ult) / (u - ult); // achata a curva até o último valer 1 buy-in
+    }
+    var unidades = [];
+    var m = Math.max(1, Math.round(opts.arredC || 1));
+    unidades.push(m);
+    if (m !== 1) unidades.push(1);
+    var fracoes = [1, 0.75, 0.5, 0.25, 0];
+    for (var a = 0; a < unidades.length; a++) {
+      for (var f = 0; f < fracoes.length; f++) {
+        var t = t0 * fracoes[f];
+        if (f > 0 && t0 === 0) break;
+        var p = base.map(function (x) { return (1 - t) * x + t / n; });
+        var r = arredondarPremios(p, totalC, unidades[a]);
+        if (premiosValidos(r, totalC)) return r;
+      }
+    }
+    // Último recurso (totais minúsculos): proporcional em centavos, resto no 1º.
+    var out = base.map(function (x) { return Math.floor(x * totalC); });
+    out[0] += totalC - out.reduce(function (s, x) { return s + x; }, 0);
+    return out;
+  }
+
+  // Tudo o que o painel precisa sobre dinheiro, a partir do torneio e dos jogadores.
+  function resumoPremiacao(torneio, premiacao, jogadores) {
+    var cont = contagens(jogadores);
+    var vals = valoresTorneio(torneio);
+    var arr = arrecadacao(cont, vals, premiacao || {}, torneio.garantido);
+    var n = qtdPremiados(cont.entradas, (premiacao || {}).faixasITM);
+    var premios = distribuirPremios(arr.totalC, n, {
+      k: (premiacao || {}).expoenteK,
+      arredC: centavos((premiacao || {}).arredondamento || 0) || 1,
+      buyinC: centavos(vals.buyin)
+    });
+    return { cont: cont, vals: vals, arr: arr, premiados: n, premiosC: premios };
+  }
+
+  /* ---------- Mesas ---------- */
+  function embaralhar(arr, rng) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(rng() * (i + 1)), tmp = a[i];
+      a[i] = a[j]; a[j] = tmp;
+    }
+    return a;
+  }
+
+  function tamanhosEquilibrados(n, max) {
+    if (n <= 0) return [];
+    var m = Math.ceil(n / max), base = Math.floor(n / m), extra = n % m, out = [];
+    for (var i = 0; i < m; i++) out.push(base + (i < extra ? 1 : 0));
+    return out;
+  }
+
+  function sortearMesas(ids, max, rng) {
+    var tam = tamanhosEquilibrados(ids.length, max), emb = embaralhar(ids, rng), assentos = {}, pos = 0;
+    var todos = [];
+    for (var s = 1; s <= max; s++) todos.push(s);
+    tam.forEach(function (qtd, mi) {
+      var cadeiras = embaralhar(todos, rng).slice(0, qtd).sort(function (a, b) { return a - b; });
+      for (var k = 0; k < qtd; k++) assentos[emb[pos++]] = { mesa: mi + 1, assento: cadeiras[k] };
+    });
+    return { mesas: tam.map(function (_, i) { return i + 1; }), tamanhos: tam, assentos: assentos };
+  }
+
+  // ocupacao: { numeroMesa: [assentos ocupados] }
+  function escolherAssento(ocupacao, mesasAtivas, max, rng) {
+    var cand = mesasAtivas.filter(function (m) { return (ocupacao[m] || []).length < max; });
+    if (!cand.length) return null;
+    var menor = Math.min.apply(null, cand.map(function (m) { return (ocupacao[m] || []).length; }));
+    var menores = cand.filter(function (m) { return (ocupacao[m] || []).length === menor; });
+    var mesa = menores[Math.floor(rng() * menores.length)];
+    var livres = [];
+    for (var s = 1; s <= max; s++) if ((ocupacao[mesa] || []).indexOf(s) < 0) livres.push(s);
+    return { mesa: mesa, assento: livres[Math.floor(rng() * livres.length)] };
+  }
+
+  function fecharMesa(mesa, idsNaMesa, ocupacao, mesasAtivas, max, rng) {
+    var outras = mesasAtivas.filter(function (m) { return m !== mesa; });
+    if (!outras.length) return { ok: false, motivo: 'Não há outra mesa para receber os jogadores.' };
+    var livres = outras.reduce(function (s, m) { return s + max - (ocupacao[m] || []).length; }, 0);
+    if (idsNaMesa.length > livres) {
+      return { ok: false, motivo: 'Faltam assentos: ' + idsNaMesa.length + ' jogador(es) para ' + livres + ' assento(s) livre(s) nas outras mesas.' };
+    }
+    var oc = {};
+    outras.forEach(function (m) { oc[m] = (ocupacao[m] || []).slice(); });
+    var movs = [];
+    embaralhar(idsNaMesa, rng).forEach(function (id) {
+      var a = escolherAssento(oc, outras, max, rng);
+      oc[a.mesa].push(a.assento);
+      movs.push({ id: id, mesa: a.mesa, assento: a.assento });
+    });
+    return { ok: true, movimentos: movs, mesasAtivas: outras };
+  }
+
+  function desequilibrio(ocupacao, mesasAtivas) {
+    if (mesasAtivas.length < 2) return 0;
+    var c = mesasAtivas.map(function (m) { return (ocupacao[m] || []).length; });
+    return Math.max.apply(null, c) - Math.min.apply(null, c);
+  }
+
+  /* ---------- Validações ---------- */
+  function validarEstrutura(e) {
+    var erros = [], avisos = [];
+    if (!String(e.nome || '').trim()) erros.push('Informe o nome da estrutura.');
+    if (!(numOu(e.stackInicial, 0) > 0)) erros.push('Stack inicial deve ser maior que zero.');
+    var nv = e.niveis || [];
+    if (!nv.length) erros.push('A estrutura precisa de pelo menos 1 nível.');
+    nv.forEach(function (n, i) {
+      var r = 'Nível ' + (i + 1) + ': ';
+      if (!(numOu(n.tempoMin, 0) >= 1)) erros.push(r + 'tempo deve ser de pelo menos 1 minuto.');
+      if (!(numOu(n.small, 0) > 0)) erros.push(r + 'small blind deve ser maior que zero.');
+      if (numOu(n.big, 0) < numOu(n.small, 0)) erros.push(r + 'big blind deve ser maior ou igual ao small.');
+      if (numOu(n.ante, 0) < 0) erros.push(r + 'ante não pode ser negativo.');
+      if (i > 0) {
+        var a = nv[i - 1];
+        if (numOu(n.big, 0) < numOu(a.big, 0) || numOu(n.small, 0) < numOu(a.small, 0)) avisos.push(r + 'blinds menores que no nível anterior.');
+        else if (numOu(n.big, 0) === numOu(a.big, 0) && numOu(n.small, 0) === numOu(a.small, 0)) avisos.push(r + 'blinds iguais aos do nível anterior.');
+      }
+    });
+    var b = e.breaks || {};
+    if (numOu(b.duracaoMin, 0) > 0 && b.modo !== 'manual' && !(numOu(b.aCadaNiveis, 0) >= 1)) erros.push('Breaks: informe "a cada N níveis" (N ≥ 1).');
+    var r = e.rebuy || {};
+    if (r.permitido) {
+      if (!(numOu(r.ateNivel, 0) >= 1)) erros.push('Rebuy: informe até qual nível é permitido.');
+      else if (r.ateNivel > nv.length) avisos.push('Rebuy: o nível limite (' + r.ateNivel + ') é maior que o número de níveis.');
+      if (r.limiteModo === 'n' && !(numOu(r.limiteN, 0) >= 1)) erros.push('Rebuy: o limite por jogador deve ser pelo menos 1.');
+      if (r.fichasModo === 'outro' && !(numOu(r.fichas, 0) > 0)) erros.push('Rebuy: informe as fichas do rebuy.');
+      if (r.valorModo === 'outro' && !(numOu(r.valor, -1) >= 0)) erros.push('Rebuy: informe o valor do rebuy.');
+    }
+    var a2 = e.addon || {};
+    if (a2.permitido) {
+      if (!(numOu(a2.fichas, 0) > 0)) erros.push('Add-on: informe a quantidade de fichas.');
+      if (a2.valorModo === 'outro' && !(numOu(a2.valor, -1) >= 0)) erros.push('Add-on: informe o valor do add-on.');
+      if (a2.modo === 'ateNivel' && !(numOu(a2.ateNivel, 0) >= 1)) erros.push('Add-on: informe até qual nível é permitido.');
+      if (a2.modo !== 'ateNivel' && indiceJanelaAddon(e, montarEtapas(e)) < 0) avisos.push('Add-on: não há break nem nível depois do último nível de rebuy; o add-on não ficará disponível.');
+    }
+    if (e.inscricaoTardiaModo === 'nivel' && !(numOu(e.inscricaoTardiaAteNivel, 0) >= 1)) erros.push('Inscrição tardia: informe o nível limite.');
+    return { erros: erros, avisos: avisos };
+  }
+
+  function validarTorneio(t) {
+    var erros = [], avisos = [];
+    if (!String(t.nome || '').trim()) erros.push('Informe o nome do torneio.');
+    if (!(numOu(t.buyin, 0) > 0)) erros.push('Informe o valor do buy-in.');
+    if (!t.inicioPrevisto) erros.push('Informe o horário de início.');
+    if (t.garantido && t.garantido.ativo && !(numOu(t.garantido.valor, 0) > 0)) erros.push('Informe o valor garantido.');
+    var mx = numOu(t.maxPorMesa, 0);
+    if (!(mx >= 2 && mx <= 10)) erros.push('Máximo de jogadores por mesa deve ser de 2 a 10.');
+    if (!t.estruturaPremiacaoId) erros.push('Escolha a estrutura de premiação.');
+    if (!t.estrutura) erros.push('Escolha a estrutura do torneio.');
+    else {
+      var v = validarEstrutura(Object.assign({}, t.estrutura, { nome: t.estrutura.nome || 'x' }));
+      erros = erros.concat(v.erros); avisos = avisos.concat(v.avisos);
+    }
+    return { erros: erros, avisos: avisos };
+  }
+
+  /* ---------- Esquema / migração ---------- */
+  function migrar(dados) {
+    if (!dados || typeof dados !== 'object') throw new Error('Dados inválidos.');
+    var v = numOu(dados.schemaVersion, 0);
+    if (v > VERSAO_ESQUEMA) throw new Error('Versão de dados ' + v + ' é mais nova que este arquivo (' + VERSAO_ESQUEMA + ').');
+    if (v < 1) {
+      dados.estruturasTorneio = dados.estruturasTorneio || [];
+      dados.estruturasPremiacao = dados.estruturasPremiacao || [];
+      dados.torneios = dados.torneios || [];
+      dados.schemaVersion = 1;
+    }
+    // Próximas versões: if (dados.schemaVersion < 2) { ...; dados.schemaVersion = 2; }
+    return dados;
+  }
+
+  function validarDados(d) {
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, motivo: 'O arquivo não contém um objeto de dados.' };
+    if (typeof d.schemaVersion !== 'number') return { ok: false, motivo: 'Campo schemaVersion ausente.' };
+    var listas = ['estruturasTorneio', 'estruturasPremiacao', 'torneios'];
+    for (var i = 0; i < listas.length; i++) {
+      var l = d[listas[i]];
+      if (!Array.isArray(l)) return { ok: false, motivo: 'Lista "' + listas[i] + '" ausente ou inválida.' };
+      for (var j = 0; j < l.length; j++) {
+        if (!l[j] || typeof l[j].id !== 'string') return { ok: false, motivo: 'Item sem id em "' + listas[i] + '".' };
+      }
+    }
+    for (i = 0; i < d.estruturasTorneio.length; i++) {
+      if (!Array.isArray(d.estruturasTorneio[i].niveis)) return { ok: false, motivo: 'Estrutura sem níveis: ' + d.estruturasTorneio[i].nome };
+    }
+    for (i = 0; i < d.estruturasPremiacao.length; i++) {
+      if (!Array.isArray(d.estruturasPremiacao[i].faixasITM)) return { ok: false, motivo: 'Premiação sem faixas ITM: ' + d.estruturasPremiacao[i].nome };
+    }
+    for (i = 0; i < d.torneios.length; i++) {
+      var t = d.torneios[i];
+      if (!t.estrutura || !Array.isArray(t.estrutura.niveis)) return { ok: false, motivo: 'Torneio sem estrutura: ' + t.nome };
+      if (t.aoVivo && !Array.isArray(t.aoVivo.jogadores)) return { ok: false, motivo: 'Estado ao vivo inválido: ' + t.nome };
+    }
+    return { ok: true };
+  }
+
+  function formatarMs(ms) {
+    var s = Math.max(0, Math.ceil(ms / 1000)), m = Math.floor(s / 60);
+    s = s % 60;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  var api = {
+    VERSAO_ESQUEMA: VERSAO_ESQUEMA, VELOCIDADES: VELOCIDADES,
+    centavos: centavos, tempoComVelocidade: tempoComVelocidade,
+    breaksAposNiveis: breaksAposNiveis, montarEtapas: montarEtapas, nivelEfetivo: nivelEfetivo,
+    proximoNivel: proximoNivel, tempoAteProximoBreak: tempoAteProximoBreak,
+    valoresTorneio: valoresTorneio, ultimoNivelRebuy: ultimoNivelRebuy, limiteInscricaoTardia: limiteInscricaoTardia,
+    regraInscricao: regraInscricao, regraRebuy: regraRebuy, janelaAddon: janelaAddon,
+    descricaoJanelaAddon: descricaoJanelaAddon, regraAddon: regraAddon,
+    contagens: contagens, arrecadacao: arrecadacao, fichasEmJogo: fichasEmJogo, mediaFichas: mediaFichas,
+    pctFaixa: pctFaixa, qtdPremiados: qtdPremiados, percentuais: percentuais,
+    distribuirPremios: distribuirPremios, premiosValidos: premiosValidos, resumoPremiacao: resumoPremiacao,
+    embaralhar: embaralhar, tamanhosEquilibrados: tamanhosEquilibrados, sortearMesas: sortearMesas,
+    escolherAssento: escolherAssento, fecharMesa: fecharMesa, desequilibrio: desequilibrio,
+    validarEstrutura: validarEstrutura, validarTorneio: validarTorneio,
+    migrar: migrar, validarDados: validarDados, formatarMs: formatarMs
+  };
+  root.FPTCalc = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script id="fpt-app">
+/* ==========================================================================
+   APLICAÇÃO (DOM). Módulos: utilidades · store/persistência · dados padrão ·
+   modais · telas de cadastro · painel ao vivo · ações do torneio · atalhos · relógio
+   ========================================================================== */
+(function () {
+  'use strict';
+  var C = window.FPTCalc;
+  var CHAVE = 'fpt:v1';
+
+  /* ---------------------------- Utilidades ---------------------------- */
+  var FMT_BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  var FMT_NUM = new Intl.NumberFormat('pt-BR');
+  function brl(v) { return FMT_BRL.format(Number(v) || 0); }
+  function brlC(c) { return FMT_BRL.format((c || 0) / 100); }
+  function num(n) { return FMT_NUM.format(Number(n) || 0); }
+  function hora(ts) { return new Date(ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); }
+  function dataHora(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    if (isNaN(d)) return '—';
+    return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', hour12: false });
+  }
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function uid(p) { return (p || 'id') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function clonar(o) { return JSON.parse(JSON.stringify(o)); }
+  function $(sel, raiz) { return (raiz || document).querySelector(sel); }
+  function porId(lista, id) { for (var i = 0; i < lista.length; i++) if (lista[i].id === id) return lista[i]; return null; }
+  function setCaminho(obj, caminho, valor) {
+    var p = caminho.split('.'), o = obj;
+    for (var i = 0; i < p.length - 1; i++) {
+      if (o[p[i]] === undefined || o[p[i]] === null) o[p[i]] = /^\d+$/.test(p[i + 1]) ? [] : {};
+      o = o[p[i]];
+    }
+    o[p[p.length - 1]] = valor;
+  }
+  function getCaminho(obj, caminho) {
+    var p = caminho.split('.'), o = obj;
+    for (var i = 0; i < p.length; i++) { if (o === undefined || o === null) return undefined; o = o[p[i]]; }
+    return o;
+  }
+  function blinds(e) { return num(e.small) + ' / ' + num(e.big); }
+  function ordinal(n) { return n + 'º'; }
+  function plural(n, s, p) { return n === 1 ? s : p; }
+
+  function toast(msg, tipo, ms) {
+    var el = document.createElement('div');
+    el.className = 'toast ' + (tipo || '');
+    el.textContent = msg;
+    $('#toasts').appendChild(el);
+    setTimeout(function () { el.remove(); }, ms || 4000);
+  }
+
+  /* --------------------------- Som (Web Audio) --------------------------- */
+  var audioCtx = null;
+  function prepararAudio() {
+    try {
+      if (!audioCtx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { /* sem áudio */ }
+  }
+  function bip(freq, dur, vezes) {
+    if (!audioCtx) return;
+    try {
+      for (var i = 0; i < (vezes || 1); i++) {
+        var t0 = audioCtx.currentTime + i * (dur + 0.12);
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = freq || 880;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.35, t0 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t0); o.stop(t0 + dur + 0.05);
+      }
+    } catch (e) { /* ignora */ }
+  }
+
+  /* -------------------------- Dados padrão -------------------------- */
+  function estruturaPadrao() {
+    var b = [[100, 200], [200, 400], [300, 600], [400, 800], [500, 1000], [600, 1200], [800, 1600], [1000, 2000],
+      [1500, 3000], [2000, 4000], [3000, 6000], [4000, 8000], [5000, 10000], [6000, 12000], [8000, 16000],
+      [10000, 20000], [15000, 30000], [20000, 40000]];
+    return {
+      id: uid('est'), nome: 'Padrão — níveis de 20 min', stackInicial: 20000,
+      niveis: b.map(function (x, i) { return { numero: i + 1, tempoMin: 20, small: x[0], big: x[1], ante: i < 3 ? 0 : x[1] }; }),
+      breaks: { modo: 'aCadaN', aCadaNiveis: 4, aposNiveis: [], duracaoMin: 10 },
+      rebuy: {
+        permitido: true, fichasModo: 'stack', fichas: 20000, valorModo: 'buyin', valor: 0, limiteModo: 'ilimitado', limiteN: 2,
+        duploPermitido: true, condicao: 'zeradas', condicaoLimiteModo: 'stack', condicaoLimite: 20000, ateNivel: 4
+      },
+      addon: { permitido: true, fichas: 20000, valorModo: 'buyin', valor: 0, modo: 'breakAposRebuy', ateNivel: 4 },
+      inscricaoTardiaModo: 'padrao', inscricaoTardiaAteNivel: 4
+    };
+  }
+  function premiacaoPadrao() {
+    return {
+      id: uid('prm'), nome: 'Padrão (rake 10%)', rakePct: 10, rakeSobre: 'tudo', arredondamento: 5, expoenteK: 1,
+      faixasITM: [
+        { deJogadores: 2, ateJogadores: 20, pctPagos: 15 },
+        { deJogadores: 21, ateJogadores: 50, pctPagos: 12 },
+        { deJogadores: 51, ateJogadores: '', pctPagos: 10 }
+      ]
+    };
+  }
+  function dadosIniciais() {
+    return { schemaVersion: C.VERSAO_ESQUEMA, estruturasTorneio: [estruturaPadrao()], estruturasPremiacao: [premiacaoPadrao()], torneios: [], ultimoBackup: null };
+  }
+  function novaEstrutura() {
+    var e = estruturaPadrao();
+    e.id = uid('est'); e.nome = '';
+    return e;
+  }
+  function novoTorneio() {
+    var agora = new Date(); agora.setMinutes(0, 0, 0); agora.setHours(agora.getHours() + 1);
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return {
+      id: uid('trn'), nome: '', buyin: 100,
+      inicioPrevisto: agora.getFullYear() + '-' + pad(agora.getMonth() + 1) + '-' + pad(agora.getDate()) + 'T' + pad(agora.getHours()) + ':00',
+      garantido: { ativo: false, valor: 0 }, modalidade: "Hold'em", tipo: 'No Limit', velocidade: 'Normal', maxPorMesa: 9,
+      estruturaPremiacaoId: db.estruturasPremiacao[0] ? db.estruturasPremiacao[0].id : '',
+      estruturaOrigemId: '', estruturaOrigemNome: '', estrutura: null, status: 'cadastrado', aoVivo: null
+    };
+  }
+
+  /* ----------------------- Store / persistência ----------------------- */
+  var db, erroCarga = null;
+  function carregar() {
+    var raw = null;
+    try {
+      raw = localStorage.getItem(CHAVE);
+      if (!raw) return dadosIniciais();
+      var d = C.migrar(JSON.parse(raw));
+      var v = C.validarDados(d);
+      if (!v.ok) throw new Error(v.motivo);
+      return d;
+    } catch (e) {
+      erroCarga = e.message;
+      try { if (raw) localStorage.setItem(CHAVE + ':corrompido:' + Date.now(), raw); } catch (e2) { /* ignora */ }
+      return dadosIniciais();
+    }
+  }
+  // Gravação síncrona. Também sincroniza o tempo restante dos relógios que estão correndo.
+  function salvar() {
+    var agora = Date.now();
+    db.torneios.forEach(function (t) {
+      var av = t.aoVivo;
+      if (!av) return;
+      if (av.fimEtapaEm !== null && av.fimEtapaEm !== undefined) av.msRestantes = Math.max(0, av.fimEtapaEm - agora);
+      if (t.status !== 'finalizado') av.ultimoSalvamento = agora;
+    });
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify(db));
+    } catch (e) {
+      toast('Falha ao salvar no navegador: ' + e.message, 'erro', 8000);
+    }
+    var el = $('#av-salvo');
+    if (el) el.textContent = 'Último salvamento: ' + hora(agora);
+  }
+
+  /* ------------------------------ Estado da UI ------------------------------ */
+  var ui = { view: 'inicio', draft: null, aoVivoId: null, preview: { participantes: 20, buyin: 100, garantido: 0 } };
+  function torneioAtivo() { return ui.aoVivoId ? porId(db.torneios, ui.aoVivoId) : null; }
+  function premiacaoDe(t) { return porId(db.estruturasPremiacao, t.estruturaPremiacaoId) || { rakePct: 0, faixasITM: [], arredondamento: 0 }; }
+  function etapasDe(t) { return C.montarEtapas(t.estrutura); }
+  function rotuloEtapa(e) { return !e ? '—' : (e.tipo === 'break' ? 'Break' : 'Nível ' + e.nivel); }
+  function registrar(t, msg) {
+    var av = t.aoVivo;
+    av.log.push({ ts: Date.now(), etapa: rotuloEtapa(etapasDe(t)[av.idx]), msg: msg });
+  }
+  function ctxRegras(t) {
+    var av = t.aoVivo, et = etapasDe(t);
+    return { iniciado: av.iniciado, finalizado: av.finalizado, idx: av.idx, nivelEf: C.nivelEfetivo(et, av.idx), etapas: et };
+  }
+  function rodando(av) { return !!(av && av.iniciado && !av.pausado && !av.finalizado && av.fimEtapaEm !== null && av.fimEtapaEm !== undefined); }
+  function restante(av) { return rodando(av) ? av.fimEtapaEm - Date.now() : (av.msRestantes || 0); }
+  function ocupacao(av) {
+    var oc = {};
+    av.jogadores.forEach(function (j) { if (!j.eliminado && j.mesa) (oc[j.mesa] = oc[j.mesa] || []).push(j.assento); });
+    return oc;
+  }
+  function jogadorPorId(av, id) { for (var i = 0; i < av.jogadores.length; i++) if (av.jogadores[i].id === id) return av.jogadores[i]; return null; }
+  function ondeSenta(j) { return j.mesa ? 'Mesa ' + j.mesa + ' / Assento ' + j.assento : 'sem mesa'; }
+
+  /* ------------------------------ Modais ------------------------------ */
+  var modais = [];
+  function abrirModal(cfg) {
+    var fundo = document.createElement('div');
+    fundo.className = 'modal-fundo';
+    fundo.innerHTML = '<div class="modal ' + (cfg.classe || '') + '" role="dialog" aria-modal="true"><div class="modal-topo"><h2>' + esc(cfg.titulo) +
+      '</h2><button class="fechar" data-m="fechar" title="Fechar (Esc)">×</button></div><div class="modal-corpo"></div></div>';
+    cfg.el = fundo;
+    cfg.corpo = $('.modal-corpo', fundo);
+    cfg.redesenhar = function (foco) {
+      cfg.corpo.innerHTML = cfg.render();
+      var f = foco ? $(foco, cfg.corpo) : $('[autofocus]', cfg.corpo);
+      if (f) { f.focus({ preventScroll: true }); cfg.corpo.scrollTop = 0; if (f.select && f.type !== 'checkbox' && f.type !== 'number') { try { f.setSelectionRange(f.value.length, f.value.length); } catch (e) { /* ok */ } } }
+    };
+    fundo.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-m]');
+      if (!b || b.disabled) return;
+      var n = b.getAttribute('data-m');
+      if (n === 'fechar') { fecharModal(cfg); return; }
+      if (cfg.acoes && cfg.acoes[n]) cfg.acoes[n](b, ev);
+    });
+    fundo.addEventListener('input', function (ev) { if (cfg.aoInput) cfg.aoInput(ev.target, ev); });
+    fundo.addEventListener('change', function (ev) { if (cfg.aoChange) cfg.aoChange(ev.target, ev); });
+    fundo.addEventListener('keydown', function (ev) { if (cfg.aoTecla) cfg.aoTecla(ev); });
+    $('#modal-root').appendChild(fundo);
+    modais.push(cfg);
+    cfg.redesenhar();
+    return cfg;
+  }
+  function fecharModal(cfg) {
+    cfg = cfg || modais[modais.length - 1];
+    if (!cfg) return;
+    var i = modais.indexOf(cfg);
+    if (i >= 0) modais.splice(i, 1);
+    cfg.el.remove();
+    if (cfg.aoFechar) cfg.aoFechar();
+  }
+  function confirmar(titulo, mensagemHtml, rotuloOk, perigo) {
+    return new Promise(function (resolve) {
+      var respondeu = false;
+      abrirModal({
+        titulo: titulo, classe: 'estreito',
+        render: function () {
+          return '<div>' + mensagemHtml + '</div><div class="modal-rodape"><button data-m="nao">Cancelar</button><button data-m="sim" class="' +
+            (perigo ? 'perigo' : 'primario') + '" autofocus>' + esc(rotuloOk || 'Confirmar') + '</button></div>';
+        },
+        acoes: {
+          sim: function () { respondeu = true; fecharModal(); resolve(true); },
+          nao: function () { respondeu = true; fecharModal(); resolve(false); }
+        },
+        aoFechar: function () { if (!respondeu) resolve(false); }
+      });
+    });
+  }
+  function listaMensagens(v) {
+    var h = '';
+    if (v.erros && v.erros.length) h += '<div class="erro"><b>Corrija antes de salvar:</b><ul>' + v.erros.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+    if (v.avisos && v.avisos.length) h += '<div class="aviso"><b>Avisos (não bloqueiam):</b><ul>' + v.avisos.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+    return h;
+  }
+
+  /* ============================== TELAS ============================== */
+  var app = document.getElementById('app');
+
+  function render() {
+    if (ui.view === 'aoVivo') { renderAoVivo(); return; }
+    document.body.style.overflow = '';
+    var html = topo();
+    var corpo = '';
+    switch (ui.view) {
+      case 'torneios': corpo = telaTorneios(); break;
+      case 'estruturas': corpo = telaEstruturas(); break;
+      case 'premiacoes': corpo = telaPremiacoes(); break;
+      case 'editarEstrutura': corpo = telaEditarEstrutura(); break;
+      case 'editarPremiacao': corpo = telaEditarPremiacao(); break;
+      case 'editarTorneio': corpo = telaEditarTorneio(); break;
+      case 'resumo': corpo = telaResumo(); break;
+      default: corpo = telaInicio();
+    }
+    app.innerHTML = html + '<main>' + corpo + '</main>';
+    if (ui.view === 'editarPremiacao') atualizarPreview();
+  }
+
+  function topo() {
+    var itens = [['inicio', 'Início'], ['torneios', 'Torneios'], ['estruturas', 'Estruturas de torneio'], ['premiacoes', 'Estruturas de premiação']];
+    var grupo = { editarTorneio: 'torneios', resumo: 'torneios', editarEstrutura: 'estruturas', editarPremiacao: 'premiacoes' }[ui.view] || ui.view;
+    return '<header class="topo"><div class="marca">♠ FreePokerTournament</div><nav>' + itens.map(function (i) {
+      return '<button data-nav="' + i[0] + '" class="' + (grupo === i[0] ? 'ativo' : '') + '">' + i[1] + '</button>';
+    }).join('') + '</nav></header>';
+  }
+
+  function torneiosAbertos() {
+    return db.torneios.filter(function (t) { return t.aoVivo && (t.status === 'em andamento' || t.status === 'aberto'); });
+  }
+
+  /* ----------------------------- Início ----------------------------- */
+  function telaInicio() {
+    var h = '';
+    if (erroCarga) h += '<div class="erro"><b>Os dados salvos não puderam ser lidos</b> (' + esc(erroCarga) + '). Uma cópia foi guardada e o sistema começou com dados padrão. Importe um backup .json se tiver.</div>';
+    torneiosAbertos().forEach(function (t) {
+      var av = t.aoVivo;
+      h += '<div class="destaque"><div><div class="dica">' + (t.status === 'em andamento' ? 'Torneio em andamento' : 'Torneio aberto, aguardando início') + '</div><b>' + esc(t.nome) + '</b> · ' +
+        av.jogadores.filter(function (j) { return !j.eliminado; }).length + ' jogando · ' + esc(rotuloEtapa(etapasDe(t)[av.idx])) +
+        '</div><button class="primario" data-action="retomar" data-id="' + t.id + '" style="font-size:1.2em">▶ Retomar torneio</button></div>';
+    });
+    h += '<div class="aviso"><b>Onde ficam seus dados:</b> tudo é salvo <u>neste navegador</u>, ligado ao caminho deste arquivo. ' +
+      'Se você mover ou renomear o <code>index.html</code>, abrir em outro navegador ou limpar os dados de navegação, os torneios não vão aparecer. ' +
+      '<b>Faça backup em .json com frequência</b> (antes e depois de cada torneio).<br><span class="dica">Último backup exportado: ' +
+      (db.ultimoBackup ? dataHora(db.ultimoBackup) : 'nunca') + '</span></div>';
+    h += '<div class="cartao"><div class="linha" style="justify-content:space-between"><h2>Torneios</h2><button class="primario" data-action="novo-torneio">+ Novo torneio</button></div>' +
+      tabelaTorneios(db.torneios.slice().sort(function (a, b) { return String(b.inicioPrevisto).localeCompare(String(a.inicioPrevisto)); }).slice(0, 8)) + '</div>';
+    h += '<div class="cartao"><h2>Backup</h2><div class="linha"><button data-action="exportar">⬇ Exportar dados (.json)</button>' +
+      '<button data-action="importar">⬆ Importar dados (.json)</button></div><p class="dica">A importação valida o arquivo e substitui todos os dados atuais (pede confirmação).</p></div>';
+    h += '<div class="cartao"><h2>Como usar</h2><ol class="dica" style="font-size:1em;line-height:1.6">' +
+      '<li>Confira ou crie uma <b>estrutura de torneio</b> (níveis, breaks, rebuy, add-on) e uma <b>estrutura de premiação</b>.</li>' +
+      '<li>Cadastre o <b>torneio</b>: a estrutura é copiada para dentro dele e pode ser ajustada sem mexer na original.</li>' +
+      '<li>Abra o torneio: o painel entra em tela cheia, aguardando início. Inscreva jogadores (<b>B</b>) e sorteie as mesas (<b>T</b>).</li>' +
+      '<li>Clique em <b>Iniciar torneio</b> no rodapé. Use os atalhos: P pausa, R rebuy, A add-on, X eliminação, L log, Shift+setas para o diretor.</li></ol></div>';
+    return h;
+  }
+
+  function seloStatus(s) { return '<span class="status ' + String(s).replace(' ', '-') + '">' + esc(s) + '</span>'; }
+
+  function tabelaTorneios(lista) {
+    if (!lista.length) return '<div class="vazio">Nenhum torneio cadastrado ainda.</div>';
+    return '<table><thead><tr><th>Nome</th><th class="num">Buy-in</th><th>Início</th><th>Status</th><th></th></tr></thead><tbody>' +
+      lista.map(function (t) {
+        var bloqueado = t.aoVivo && t.aoVivo.iniciado;
+        return '<tr><td><b>' + esc(t.nome) + '</b></td><td class="num">' + brl(t.buyin) + '</td><td>' + dataHora(t.inicioPrevisto) + '</td><td>' + seloStatus(t.status) +
+          '</td><td><div class="acoes"><button class="pequeno primario" data-action="resumo" data-id="' + t.id + '">Abrir</button>' +
+          (bloqueado ? '' : '<button class="pequeno" data-action="editar-torneio" data-id="' + t.id + '">Editar</button>') +
+          '<button class="pequeno" data-action="duplicar-torneio" data-id="' + t.id + '">Duplicar</button>' +
+          '<button class="pequeno perigo" data-action="excluir-torneio" data-id="' + t.id + '">Excluir</button></div></td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function telaTorneios() {
+    var h = '<div class="cartao"><div class="linha" style="justify-content:space-between"><h2>Torneios cadastrados</h2><button class="primario" data-action="novo-torneio">+ Novo torneio</button></div>';
+    h += tabelaTorneios(db.torneios.slice().sort(function (a, b) { return String(b.inicioPrevisto).localeCompare(String(a.inicioPrevisto)); }));
+    return h + '</div>';
+  }
+
+  /* ------------------------ Estruturas de torneio ------------------------ */
+  function telaEstruturas() {
+    var h = '<div class="cartao"><div class="linha" style="justify-content:space-between"><h2>Estruturas de torneio</h2><button class="primario" data-action="nova-estrutura">+ Nova estrutura</button></div>';
+    if (!db.estruturasTorneio.length) h += '<div class="vazio">Nenhuma estrutura.</div>';
+    else {
+      h += '<table><thead><tr><th>Nome</th><th class="num">Stack</th><th class="num">Níveis</th><th>Breaks</th><th>Rebuy</th><th>Add-on</th><th></th></tr></thead><tbody>';
+      db.estruturasTorneio.forEach(function (e) {
+        var br = C.breaksAposNiveis(e);
+        h += '<tr><td><b>' + esc(e.nome) + '</b></td><td class="num">' + num(e.stackInicial) + '</td><td class="num">' + e.niveis.length + '</td><td>' +
+          (br.length ? br.length + ' × ' + e.breaks.duracaoMin + ' min' : '—') + '</td><td>' + (e.rebuy.permitido ? 'até nível ' + e.rebuy.ateNivel : 'não') +
+          '</td><td>' + (e.addon.permitido ? 'sim' : 'não') + '</td><td><div class="acoes"><button class="pequeno" data-action="editar-estrutura" data-id="' + e.id +
+          '">Editar</button><button class="pequeno" data-action="duplicar-estrutura" data-id="' + e.id + '">Duplicar</button><button class="pequeno perigo" data-action="excluir-estrutura" data-id="' +
+          e.id + '">Excluir</button></div></td></tr>';
+      });
+      h += '</tbody></table>';
+    }
+    return h + '<p class="dica">Torneios guardam uma cópia da estrutura. Editar ou excluir uma estrutura aqui não altera torneios já cadastrados.</p></div>';
+  }
+
+  function telaEditarEstrutura() {
+    var e = ui.draft;
+    return '<div class="cartao"><h2>' + (ui.draftNovo ? 'Nova estrutura de torneio' : 'Editar estrutura de torneio') + '</h2>' +
+      '<label class="campo"><span>Nome *</span><input data-path="nome" value="' + esc(e.nome) + '" style="width:26em"></label>' +
+      editorEstrutura(e, '', null) +
+      '<div id="validacao"></div><div class="modal-rodape"><button data-action="cancelar-edicao">Cancelar</button><button class="primario" data-action="salvar-estrutura">Salvar estrutura</button></div></div>';
+  }
+
+  function sel(caminho, valor, opcoes, extra) {
+    return '<select data-path="' + caminho + '" data-rerender ' + (extra || '') + '>' + opcoes.map(function (o) {
+      return '<option value="' + esc(o[0]) + '"' + (String(o[0]) === String(valor) ? ' selected' : '') + '>' + esc(o[1]) + '</option>';
+    }).join('') + '</select>';
+  }
+  function inpNum(caminho, valor, extra) {
+    return '<input type="number" data-path="' + caminho + '" data-type="num" value="' + esc(valor === null || valor === undefined ? '' : valor) + '" ' + (extra || '') + '>';
+  }
+  function chk(caminho, valor, rotulo) {
+    return '<label><input type="checkbox" data-path="' + caminho + '" data-type="bool" data-rerender' + (valor ? ' checked' : '') + '> ' + rotulo + '</label>';
+  }
+
+  // Editor reutilizado na estrutura base (prefixo '') e dentro do torneio (prefixo 'estrutura.').
+  function editorEstrutura(e, px, torneio) {
+    var manual = e.breaks.modo === 'manual';
+    var aposBreak = C.breaksAposNiveis(e);
+    var h = '<div class="linha"><label class="campo"><span>Stack inicial (fichas) *</span>' + inpNum(px + 'stackInicial', e.stackInicial, 'min="1"') + '</label></div>';
+    h += '<div class="secao"><h3>Níveis</h3><table class="tabela-niveis"><thead><tr><th>#</th><th>Tempo (min)</th><th>Small</th><th>Big</th><th>Ante</th>' +
+      (manual ? '<th>Break depois?</th>' : '') + '<th></th></tr></thead><tbody>';
+    e.niveis.forEach(function (n, i) {
+      var p = px + 'niveis.' + i + '.';
+      h += '<tr><td><b>' + (i + 1) + '</b></td><td>' + inpNum(p + 'tempoMin', n.tempoMin, 'min="1"') +
+        (torneio && n.tempoBaseMin !== undefined && n.tempoBaseMin !== n.tempoMin ? ' <span class="dica" title="Tempo na estrutura base">base ' + n.tempoBaseMin + '</span>' : '') +
+        '</td><td>' + inpNum(p + 'small', n.small, 'min="0"') + '</td><td>' + inpNum(p + 'big', n.big, 'min="0"') + '</td><td>' + inpNum(p + 'ante', n.ante, 'min="0"') + '</td>' +
+        (manual ? '<td>' + (i < e.niveis.length - 1 ? '<input type="checkbox" data-action="toggle-break" data-n="' + (i + 1) + '"' + (aposBreak.indexOf(i + 1) >= 0 ? ' checked' : '') + '>' : '') + '</td>' : '') +
+        '<td><div class="acoes"><button class="pequeno" data-action="nivel" data-op="subir" data-i="' + i + '" title="Mover para cima">↑</button>' +
+        '<button class="pequeno" data-action="nivel" data-op="descer" data-i="' + i + '" title="Mover para baixo">↓</button>' +
+        '<button class="pequeno" data-action="nivel" data-op="duplicar" data-i="' + i + '" title="Duplicar">⧉</button>' +
+        '<button class="pequeno perigo" data-action="nivel" data-op="remover" data-i="' + i + '" title="Remover">✕</button></div></td></tr>';
+      if (!manual && aposBreak.indexOf(i + 1) >= 0) h += '<tr class="break-row"><td></td><td colspan="5">Break de ' + e.breaks.duracaoMin + ' min</td><td></td></tr>';
+    });
+    h += '</tbody></table><div class="linha" style="margin-top:.5em"><button data-action="nivel" data-op="adicionar">+ Adicionar nível</button>' +
+      '<span class="dica">O novo nível copia o último com os blinds dobrados. Ajuste à vontade.</span></div></div>';
+
+    h += '<div class="secao"><h3>Breaks</h3><div class="linha"><label class="campo"><span>Duração (min, 0 = sem breaks)</span>' + inpNum(px + 'breaks.duracaoMin', e.breaks.duracaoMin, 'min="0"') + '</label>' +
+      '<label class="campo"><span>Modo</span>' + sel(px + 'breaks.modo', e.breaks.modo, [['aCadaN', 'A cada N níveis'], ['manual', 'Manual (marcar na tabela)']]) + '</label>' +
+      (manual ? '' : '<label class="campo"><span>N (níveis)</span>' + inpNum(px + 'breaks.aCadaNiveis', e.breaks.aCadaNiveis, 'min="1" data-rerender') + '</label>') + '</div></div>';
+
+    var r = e.rebuy, buyinTxt = torneio ? ' (' + brl(torneio.buyin) + ')' : '';
+    h += '<div class="secao"><h3>Rebuy</h3>' + chk(px + 'rebuy.permitido', r.permitido, 'Rebuy permitido');
+    if (r.permitido) {
+      h += '<div class="linha" style="margin-top:.5em">' +
+        '<label class="campo"><span>Fichas do rebuy</span>' + sel(px + 'rebuy.fichasModo', r.fichasModo, [['stack', 'Igual ao stack inicial'], ['outro', 'Outro valor']]) + '</label>' +
+        (r.fichasModo === 'outro' ? '<label class="campo"><span>Fichas</span>' + inpNum(px + 'rebuy.fichas', r.fichas, 'min="1"') + '</label>' : '') +
+        '<label class="campo"><span>Valor do rebuy</span>' + sel(px + 'rebuy.valorModo', r.valorModo, [['buyin', 'Igual ao buy-in' + buyinTxt], ['outro', 'Outro valor']]) + '</label>' +
+        (r.valorModo === 'outro' ? '<label class="campo"><span>Valor (R$)</span>' + inpNum(px + 'rebuy.valor', r.valor, 'min="0" step="0.01"') + '</label>' : '') +
+        '</div><div class="linha">' +
+        '<label class="campo"><span>Limite por jogador</span>' + sel(px + 'rebuy.limiteModo', r.limiteModo, [['ilimitado', 'Ilimitado'], ['n', 'N vezes']]) + '</label>' +
+        (r.limiteModo === 'n' ? '<label class="campo"><span>N</span>' + inpNum(px + 'rebuy.limiteN', r.limiteN, 'min="1"') + '</label>' : '') +
+        '<label class="campo"><span>Permitido até o nível (inclusive)</span>' + inpNum(px + 'rebuy.ateNivel', r.ateNivel, 'min="1" data-rerender') + '</label>' +
+        '<div class="campo"><span>&nbsp;</span>' + chk(px + 'rebuy.duploPermitido', r.duploPermitido, 'Rebuy duplo (2× valor, 2× fichas, conta 2)') + '</div>' +
+        '</div><div class="linha"><label class="campo"><span>Condição</span>' + sel(px + 'rebuy.condicao', r.condicao, [['zeradas', 'Somente com fichas zeradas'], ['abaixoLimite', 'Stack igual ou abaixo de um limite'], ['qualquer', 'A qualquer momento']]) + '</label>' +
+        (r.condicao === 'abaixoLimite' ? '<label class="campo"><span>Limite de stack</span>' + sel(px + 'rebuy.condicaoLimiteModo', r.condicaoLimiteModo, [['stack', 'Stack inicial'], ['outro', 'Outro valor']]) + '</label>' +
+          (r.condicaoLimiteModo === 'outro' ? '<label class="campo"><span>Fichas</span>' + inpNum(px + 'rebuy.condicaoLimite', r.condicaoLimite, 'min="1"') + '</label>' : '') : '') +
+        '</div>';
+    }
+    h += '</div>';
+
+    var a = e.addon;
+    h += '<div class="secao"><h3>Add-on</h3>' + chk(px + 'addon.permitido', a.permitido, 'Add-on permitido (1 por jogador)');
+    if (a.permitido) {
+      h += '<div class="linha" style="margin-top:.5em"><label class="campo"><span>Fichas do add-on</span>' + inpNum(px + 'addon.fichas', a.fichas, 'min="1"') + '</label>' +
+        '<label class="campo"><span>Valor do add-on</span>' + sel(px + 'addon.valorModo', a.valorModo, [['buyin', 'Igual ao buy-in' + buyinTxt], ['outro', 'Outro valor']]) + '</label>' +
+        (a.valorModo === 'outro' ? '<label class="campo"><span>Valor (R$)</span>' + inpNum(px + 'addon.valor', a.valor, 'min="0" step="0.01"') + '</label>' : '') +
+        '<label class="campo"><span>Quando</span>' + sel(px + 'addon.modo', a.modo, [['breakAposRebuy', 'No break após o último nível de rebuy (padrão)'], ['ateNivel', 'Até o nível X']]) + '</label>' +
+        (a.modo === 'ateNivel' ? '<label class="campo"><span>Nível X</span>' + inpNum(px + 'addon.ateNivel', a.ateNivel, 'min="1"') + '</label>' : '') +
+        '</div><div class="dica">Disponível ' + esc(C.descricaoJanelaAddon(e, C.montarEtapas(e))) + '.</div>';
+    }
+    h += '</div>';
+
+    h += '<div class="secao"><h3>Inscrição tardia (tecla B)</h3><div class="linha"><label class="campo"><span>Permitida até</span>' +
+      sel(px + 'inscricaoTardiaModo', e.inscricaoTardiaModo, [['padrao', 'Padrão: último nível de rebuy (sem rebuy: nível 3)'], ['nivel', 'Até o nível X']]) + '</label>' +
+      (e.inscricaoTardiaModo === 'nivel' ? '<label class="campo"><span>Nível X</span>' + inpNum(px + 'inscricaoTardiaAteNivel', e.inscricaoTardiaAteNivel, 'min="1"') + '</label>' : '') +
+      '</div><div class="dica">Hoje: até o nível ' + C.limiteInscricaoTardia(e) + ' (inclusive, e o break logo depois dele).</div></div>';
+    return h;
+  }
+
+  function estruturaEmEdicao() { return ui.view === 'editarTorneio' ? ui.draft.estrutura : ui.draft; }
+
+  function opNivel(op, i) {
+    var e = estruturaEmEdicao(), nv = e.niveis, tmp;
+    if (op === 'adicionar') {
+      var u = nv[nv.length - 1] || { tempoMin: 20, small: 50, big: 100, ante: 0 };
+      var novo = { tempoMin: u.tempoMin, small: (u.small || 50) * 2, big: (u.big || 100) * 2, ante: u.ante ? u.ante * 2 : 0 };
+      if (u.tempoBaseMin !== undefined) novo.tempoBaseMin = u.tempoBaseMin;
+      nv.push(novo);
+    } else if (op === 'remover') {
+      if (nv.length <= 1) { toast('A estrutura precisa de pelo menos 1 nível.', 'erro'); return; }
+      nv.splice(i, 1);
+    } else if (op === 'duplicar') nv.splice(i + 1, 0, clonar(nv[i]));
+    else if (op === 'subir' && i > 0) { tmp = nv[i - 1]; nv[i - 1] = nv[i]; nv[i] = tmp; }
+    else if (op === 'descer' && i < nv.length - 1) { tmp = nv[i + 1]; nv[i + 1] = nv[i]; nv[i] = tmp; }
+    nv.forEach(function (n, k) { n.numero = k + 1; });
+    render();
+  }
+
+  function salvarEstrutura() {
+    var e = ui.draft, v = C.validarEstrutura(e);
+    $('#validacao').innerHTML = listaMensagens(v);
+    if (v.erros.length) { $('#validacao').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    e.niveis.forEach(function (n, k) { n.numero = k + 1; });
+    var i = db.estruturasTorneio.findIndex(function (x) { return x.id === e.id; });
+    if (i >= 0) db.estruturasTorneio[i] = clonar(e); else db.estruturasTorneio.push(clonar(e));
+    salvar();
+    toast('Estrutura salva.' + (v.avisos.length ? ' Confira os avisos.' : ''), 'ok');
+    ui.view = 'estruturas'; ui.draft = null; render();
+  }
+
+  /* ---------------------- Estruturas de premiação ---------------------- */
+  function telaPremiacoes() {
+    var h = '<div class="cartao"><div class="linha" style="justify-content:space-between"><h2>Estruturas de premiação</h2><button class="primario" data-action="nova-premiacao">+ Nova estrutura</button></div>';
+    if (!db.estruturasPremiacao.length) h += '<div class="vazio">Nenhuma estrutura de premiação.</div>';
+    else {
+      h += '<table><thead><tr><th>Nome</th><th class="num">Rake</th><th>Faixas ITM</th><th class="num">Arred.</th><th class="num">k</th><th></th></tr></thead><tbody>';
+      db.estruturasPremiacao.forEach(function (p) {
+        h += '<tr><td><b>' + esc(p.nome) + '</b></td><td class="num">' + num(p.rakePct) + '% ' + (p.rakeSobre === 'somenteBuyin' ? '(buy-ins)' : '(tudo)') + '</td><td>' +
+          p.faixasITM.map(function (f) { return f.deJogadores + (f.ateJogadores ? '–' + f.ateJogadores : '+') + ': ' + f.pctPagos + '%'; }).join(' · ') +
+          '</td><td class="num">' + brl(p.arredondamento) + '</td><td class="num">' + num(p.expoenteK) + '</td><td><div class="acoes"><button class="pequeno" data-action="editar-premiacao" data-id="' + p.id +
+          '">Editar</button><button class="pequeno" data-action="duplicar-premiacao" data-id="' + p.id + '">Duplicar</button><button class="pequeno perigo" data-action="excluir-premiacao" data-id="' + p.id + '">Excluir</button></div></td></tr>';
+      });
+      h += '</tbody></table>';
+    }
+    return h + '</div>';
+  }
+
+  function telaEditarPremiacao() {
+    var p = ui.draft, pv = ui.preview;
+    var h = '<div class="grade2"><div class="cartao"><h2>' + (ui.draftNovo ? 'Nova estrutura de premiação' : 'Editar estrutura de premiação') + '</h2>' +
+      '<label class="campo"><span>Nome *</span><input data-path="nome" value="' + esc(p.nome) + '" style="width:100%"></label>' +
+      '<div class="linha"><label class="campo"><span>Rake (%)</span>' + inpNum('rakePct', p.rakePct, 'min="0" max="100" step="0.1"') + '</label>' +
+      '<label class="campo"><span>Rake incide sobre</span>' + sel('rakeSobre', p.rakeSobre, [['tudo', 'Tudo (buy-in, rebuy, add-on)'], ['somenteBuyin', 'Somente os buy-ins']]) + '</label></div>' +
+      '<div class="linha"><label class="campo"><span>Arredondar prêmios para múltiplos de (R$)</span>' + inpNum('arredondamento', p.arredondamento, 'min="0" step="0.01"') + '</label>' +
+      '<label class="campo"><span>Inclinação k (pesos 1/iᵏ)</span>' + inpNum('expoenteK', p.expoenteK, 'min="0.1" step="0.1"') + '</label></div>' +
+      '<div class="dica">k = 1 é o padrão. k maior concentra mais no topo; k menor achata a curva. Vale com 4 ou mais premiados (com 3: 50/30/20).</div>' +
+      '<div class="secao"><h3>Faixas ITM</h3><table><thead><tr><th>De (participantes)</th><th>Até (vazio = sem limite)</th><th>% premiados</th><th></th></tr></thead><tbody>';
+    p.faixasITM.forEach(function (f, i) {
+      h += '<tr><td>' + inpNum('faixasITM.' + i + '.deJogadores', f.deJogadores, 'min="1"') + '</td><td>' + inpNum('faixasITM.' + i + '.ateJogadores', f.ateJogadores, 'min="1"') +
+        '</td><td>' + inpNum('faixasITM.' + i + '.pctPagos', f.pctPagos, 'min="0" max="100" step="0.1"') + '</td><td><button class="pequeno perigo" data-action="faixa-remover" data-i="' + i + '">✕</button></td></tr>';
+    });
+    h += '</tbody></table><button data-action="faixa-adicionar" style="margin-top:.5em">+ Faixa</button>' +
+      '<p class="dica">Premiados = máx(3, ⌈participantes × %⌉), nunca mais que participantes − 1. Com 2 participantes paga só o 1º; com 3, 65%/35%.</p></div>' +
+      '<div id="validacao"></div><div class="modal-rodape"><button data-action="cancelar-edicao">Cancelar</button><button class="primario" data-action="salvar-premiacao">Salvar</button></div></div>';
+    h += '<div class="cartao"><h2>Pré-visualização</h2><div class="linha"><label class="campo"><span>Participantes</span><input type="number" min="0" data-preview="participantes" value="' + pv.participantes +
+      '"></label><label class="campo"><span>Buy-in (R$)</span><input type="number" min="0" step="0.01" data-preview="buyin" value="' + pv.buyin +
+      '"></label><label class="campo"><span>Garantido (R$, opcional)</span><input type="number" min="0" data-preview="garantido" value="' + pv.garantido + '"></label></div><div id="preview"></div></div></div>';
+    return h;
+  }
+
+  function tabelaPremios(res) {
+    if (!res.premiados) return '<div class="vazio">Sem premiados.</div>';
+    return '<table><thead><tr><th>Posição</th><th class="num">Prêmio</th><th class="num">%</th></tr></thead><tbody>' + res.premiosC.map(function (c, i) {
+      return '<tr><td>' + ordinal(i + 1) + '</td><td class="num">' + brlC(c) + '</td><td class="num">' + (res.arr.totalC ? (c / res.arr.totalC * 100).toFixed(2).replace('.', ',') : '0') + '%</td></tr>';
+    }).join('') + '</tbody></table>';
+  }
+
+  function atualizarPreview() {
+    var el = $('#preview');
+    if (!el || !ui.draft) return;
+    var pv = ui.preview, n = Math.max(0, Math.floor(Number(pv.participantes) || 0));
+    var jog = [];
+    for (var i = 0; i < n; i++) jog.push({ buyins: 1, rebuys: 0, addons: 0 });
+    var tFake = { buyin: Number(pv.buyin) || 0, garantido: { ativo: Number(pv.garantido) > 0, valor: Number(pv.garantido) || 0 }, estrutura: { stackInicial: 1, rebuy: {}, addon: {} } };
+    var res = C.resumoPremiacao(tFake, ui.draft, jog);
+    el.innerHTML = '<table style="margin-bottom:.8em"><tbody><tr><td>Arrecadação bruta</td><td class="num">' + brlC(res.arr.brutoC) + '</td></tr><tr><td>Rake</td><td class="num">' + brlC(res.arr.rakeC) +
+      '</td></tr><tr><td>Líquido</td><td class="num">' + brlC(res.arr.liquidoC) + '</td></tr><tr><td><b>Premiação total</b>' + (res.arr.cobreGarantido ? ' (garantido)' : '') + '</td><td class="num"><b>' + brlC(res.arr.totalC) +
+      '</b></td></tr><tr><td>Premiados</td><td class="num">' + res.premiados + ' (' + num(C.pctFaixa(n, ui.draft.faixasITM)) + '%)</td></tr></tbody></table>' + tabelaPremios(res);
+  }
+
+  function salvarPremiacao() {
+    var p = ui.draft, erros = [];
+    if (!String(p.nome || '').trim()) erros.push('Informe o nome.');
+    if (!(Number(p.rakePct) >= 0 && Number(p.rakePct) <= 100)) erros.push('Rake deve ficar entre 0 e 100%.');
+    if (!(Number(p.arredondamento) >= 0)) erros.push('Arredondamento inválido.');
+    if (!(Number(p.expoenteK) > 0)) erros.push('k deve ser maior que zero.');
+    if (!p.faixasITM.length) erros.push('Inclua pelo menos uma faixa ITM.');
+    p.faixasITM.forEach(function (f, i) {
+      if (!(Number(f.deJogadores) >= 1)) erros.push('Faixa ' + (i + 1) + ': "de" inválido.');
+      if (f.ateJogadores !== '' && f.ateJogadores !== null && Number(f.ateJogadores) < Number(f.deJogadores)) erros.push('Faixa ' + (i + 1) + ': "até" menor que "de".');
+      if (!(Number(f.pctPagos) > 0 && Number(f.pctPagos) <= 100)) erros.push('Faixa ' + (i + 1) + ': % inválido.');
+    });
+    $('#validacao').innerHTML = listaMensagens({ erros: erros });
+    if (erros.length) return;
+    var i = db.estruturasPremiacao.findIndex(function (x) { return x.id === p.id; });
+    if (i >= 0) db.estruturasPremiacao[i] = clonar(p); else db.estruturasPremiacao.push(clonar(p));
+    salvar();
+    toast('Estrutura de premiação salva.', 'ok');
+    ui.view = 'premiacoes'; ui.draft = null; render();
+  }
+
+  /* --------------------------- Cadastro de torneio --------------------------- */
+  function telaEditarTorneio() {
+    var t = ui.draft;
+    var h = '<div class="cartao"><h2>' + (ui.draftNovo ? 'Novo torneio' : 'Editar torneio') + '</h2>' +
+      '<div class="linha"><label class="campo"><span>Nome *</span><input data-path="nome" value="' + esc(t.nome) + '" style="width:24em"></label>' +
+      '<label class="campo"><span>Buy-in (R$) *</span>' + inpNum('buyin', t.buyin, 'min="0" step="0.01" data-rerender') + '</label>' +
+      '<label class="campo"><span>Início *</span><input type="datetime-local" data-path="inicioPrevisto" value="' + esc(t.inicioPrevisto) + '"></label></div>' +
+      '<div class="linha"><div class="campo"><span>Premiação garantida</span>' + chk('garantido.ativo', t.garantido.ativo, 'Sim') + '</div>' +
+      (t.garantido.ativo ? '<label class="campo"><span>Valor garantido (R$)</span>' + inpNum('garantido.valor', t.garantido.valor, 'min="0" step="0.01"') + '</label>' : '') + '</div>' +
+      '<div class="linha"><label class="campo"><span>Modalidade</span>' + sel('modalidade', t.modalidade, [["Hold'em", "Hold'em"], ['Omaha', 'Omaha']]) + '</label>' +
+      '<label class="campo"><span>Tipo</span>' + sel('tipo', t.tipo, [['No Limit', 'No Limit'], ['Pot Limit', 'Pot Limit'], ['Limit', 'Limit']]) + '</label>' +
+      '<label class="campo"><span>Velocidade</span>' + sel('velocidade', t.velocidade, [['Longo', 'Longo (1,5×)'], ['Normal', 'Normal (1×)'], ['Rápido', 'Rápido (0,67×)'], ['Extra rápido', 'Extra rápido (0,5×)']]) + '</label>' +
+      '<label class="campo"><span>Máx. jogadores por mesa</span>' + inpNum('maxPorMesa', t.maxPorMesa, 'min="2" max="10"') + '</label>' +
+      '<label class="campo"><span>Estrutura de premiação *</span>' + sel('estruturaPremiacaoId', t.estruturaPremiacaoId, [['', '— escolha —']].concat(db.estruturasPremiacao.map(function (p) { return [p.id, p.nome]; }))) + '</label></div>' +
+      '<div class="secao"><h3>Estrutura do torneio</h3><div class="linha"><label class="campo"><span>Copiar de</span><select data-action-change="escolher-estrutura"><option value="">— escolha uma estrutura —</option>' +
+      db.estruturasTorneio.map(function (e) { return '<option value="' + e.id + '"' + (e.id === t.estruturaOrigemId ? ' selected' : '') + '>' + esc(e.nome) + '</option>'; }).join('') +
+      '</select></label><span class="dica">Os ajustes abaixo valem só para este torneio. A estrutura original não muda. Trocar a velocidade recalcula os tempos a partir da estrutura base.</span></div>';
+    if (t.estrutura) h += editorEstrutura(t.estrutura, 'estrutura.', t);
+    else h += '<div class="vazio">Escolha uma estrutura para copiar.</div>';
+    h += '</div><div id="validacao"></div><div class="modal-rodape"><button data-action="cancelar-edicao">Cancelar</button><button class="primario" data-action="salvar-torneio">Salvar torneio</button></div></div>';
+    return h;
+  }
+
+  function aplicarVelocidade(t) {
+    if (!t.estrutura) return;
+    t.estrutura.niveis.forEach(function (n) {
+      if (n.tempoBaseMin === undefined) n.tempoBaseMin = n.tempoMin;
+      n.tempoMin = C.tempoComVelocidade(n.tempoBaseMin, t.velocidade);
+    });
+  }
+
+  function escolherEstrutura(id) {
+    var base = porId(db.estruturasTorneio, id), t = ui.draft;
+    if (!base) return;
+    var copia = clonar(base);
+    copia.niveis.forEach(function (n) { n.tempoBaseMin = n.tempoMin; });
+    t.estrutura = copia; t.estruturaOrigemId = base.id; t.estruturaOrigemNome = base.nome;
+    aplicarVelocidade(t);
+    render();
+  }
+
+  function salvarTorneio() {
+    var t = ui.draft, v = C.validarTorneio(t);
+    $('#validacao').innerHTML = listaMensagens(v);
+    if (v.erros.length) { $('#validacao').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    t.estrutura.niveis.forEach(function (n, k) { n.numero = k + 1; });
+    if (t.aoVivo && !t.aoVivo.iniciado) { // aberto mas não iniciado: relógio volta ao nível 1 com a nova estrutura
+      t.aoVivo.idx = 0; t.aoVivo.msRestantes = C.montarEtapas(t.estrutura)[0].durMs;
+    }
+    var i = db.torneios.findIndex(function (x) { return x.id === t.id; });
+    if (i >= 0) db.torneios[i] = clonar(t); else db.torneios.push(clonar(t));
+    salvar();
+    toast('Torneio salvo.' + (v.avisos.length ? ' Confira os avisos de blinds.' : ''), 'ok');
+    ui.selId = t.id; ui.view = 'resumo'; ui.draft = null; render();
+  }
+
+  /* ------------------------- Resumo / abertura ------------------------- */
+  function textoRegras(t) {
+    var e = t.estrutura, v = C.valoresTorneio(t), r = e.rebuy, a = e.addon, et = C.montarEtapas(e), out = [];
+    if (r.permitido) {
+      out.push('<b>Rebuy:</b> ' + brl(v.rebuyValor) + ' por ' + num(v.rebuyFichas) + ' fichas, até o nível ' + r.ateNivel + ', ' +
+        (r.limiteModo === 'n' ? 'máximo ' + r.limiteN + ' por jogador' : 'ilimitado') + (r.duploPermitido ? ', duplo permitido' : '') + '. Condição: ' +
+        ({ zeradas: 'fichas zeradas', abaixoLimite: 'stack ≤ ' + num(v.rebuyLimiteFichas), qualquer: 'a qualquer momento' }[r.condicao]) + '.');
+    } else out.push('<b>Rebuy:</b> não.');
+    out.push(a.permitido ? '<b>Add-on:</b> ' + brl(v.addonValor) + ' por ' + num(v.addonFichas) + ' fichas, 1 por jogador, ' + esc(C.descricaoJanelaAddon(e, et)) + '.' : '<b>Add-on:</b> não.');
+    out.push('<b>Inscrição tardia:</b> até o nível ' + C.limiteInscricaoTardia(e) + '.');
+    return out.map(function (x) { return '<li>' + x + '</li>'; }).join('');
+  }
+
+  function tabelaEtapas(t) {
+    return '<table><thead><tr><th>Nível</th><th class="num">Tempo</th><th class="num">Blinds</th><th class="num">Ante</th></tr></thead><tbody>' +
+      etapasDe(t).map(function (e) {
+        if (e.tipo === 'break') return '<tr class="break-row"><td colspan="4">Break — ' + e.durMs / 60000 + ' min</td></tr>';
+        return '<tr><td>' + e.nivel + '</td><td class="num">' + e.durMs / 60000 + ' min</td><td class="num">' + blinds(e) + '</td><td class="num">' + (e.ante ? num(e.ante) : '—') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function telaResumo() {
+    var t = porId(db.torneios, ui.selId);
+    if (!t) { ui.view = 'torneios'; return telaTorneios(); }
+    var p = premiacaoDe(t), jog = t.aoVivo ? t.aoVivo.jogadores : [];
+    var botao = t.aoVivo ? (t.status === 'finalizado' ? 'Ver painel e classificação' : '▶ Retomar torneio') : '▶ Abrir torneio';
+    var h = '<div class="cartao"><div class="linha" style="justify-content:space-between"><div><h2 style="margin-bottom:.1em">' + esc(t.nome) + '</h2>' + seloStatus(t.status) + '</div><div class="acoes">' +
+      '<button data-nav="torneios">Voltar</button>' + (t.aoVivo && t.aoVivo.iniciado ? '' : '<button data-action="editar-torneio" data-id="' + t.id + '">Editar</button>') +
+      '<button class="primario" data-action="abrir-torneio" data-id="' + t.id + '" style="font-size:1.15em">' + botao + '</button></div></div></div>';
+    h += '<div class="grade2"><div><div class="cartao"><h3>Dados</h3><table><tbody>' +
+      '<tr><td>Buy-in</td><td class="num">' + brl(t.buyin) + '</td></tr><tr><td>Início previsto</td><td class="num">' + dataHora(t.inicioPrevisto) + '</td></tr>' +
+      '<tr><td>Garantido</td><td class="num">' + (t.garantido.ativo ? brl(t.garantido.valor) : 'não') + '</td></tr>' +
+      '<tr><td>Jogo</td><td class="num">' + esc(t.modalidade + ' · ' + t.tipo + ' · ' + t.velocidade) + '</td></tr>' +
+      '<tr><td>Máx. por mesa</td><td class="num">' + t.maxPorMesa + '</td></tr><tr><td>Stack inicial</td><td class="num">' + num(t.estrutura.stackInicial) + '</td></tr>' +
+      '<tr><td>Estrutura base</td><td class="num">' + esc(t.estruturaOrigemNome || '—') + '</td></tr></tbody></table><ul style="line-height:1.6">' + textoRegras(t) + '</ul></div>' +
+      '<div class="cartao"><h3>Premiação: ' + esc(p.nome || '—') + '</h3><p class="dica">Rake ' + num(p.rakePct) + '% sobre ' + (p.rakeSobre === 'somenteBuyin' ? 'os buy-ins' : 'tudo') +
+      ' · arredondamento ' + brl(p.arredondamento) + ' · k = ' + num(p.expoenteK) + '<br>Faixas: ' + (p.faixasITM || []).map(function (f) { return f.deJogadores + (f.ateJogadores ? '–' + f.ateJogadores : '+') + ' → ' + f.pctPagos + '%'; }).join(' · ') + '</p>';
+    if (jog.length) {
+      h += '<p>Com os ' + jog.length + ' inscritos atuais:</p>' + tabelaPremios(C.resumoPremiacao(t, p, jog));
+    } else {
+      var ex = [];
+      for (var i = 0; i < 20; i++) ex.push({ buyins: 1, rebuys: 0, addons: 0 });
+      h += '<p class="dica">Exemplo com 20 participantes, sem rebuys:</p>' + tabelaPremios(C.resumoPremiacao(t, p, ex));
+    }
+    h += '</div></div><div class="cartao"><h3>Estrutura</h3>' + tabelaEtapas(t) + '</div></div>';
+    return h;
+  }
+
+  function telaCheia() {
+    var el = document.documentElement;
+    if (document.fullscreenElement) return;
+    try {
+      var p = el.requestFullscreen ? el.requestFullscreen() : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
+      if (p && p.catch) p.catch(function () { toast('Tela cheia não foi permitida. Use F11 ou o botão "Tela cheia" no rodapé.'); });
+      if (!p && !el.webkitRequestFullscreen) toast('Use F11 para tela cheia.');
+    } catch (e) { toast('Use F11 para tela cheia.'); }
+  }
+
+  function abrirTorneio(t) {
+    if (!t.aoVivo) {
+      var et = etapasDe(t);
+      if (!et.length) { toast('A estrutura não tem níveis.', 'erro'); return; }
+      t.aoVivo = {
+        torneioId: t.id, iniciado: false, pausado: false, finalizado: false, fimEstrutura: false, idx: 0, msRestantes: et[0].durMs, fimEtapaEm: null,
+        jogadores: [], mesas: [], mesasSorteadas: false, log: [], proxId: 1, ultimoSalvamento: null, avisoRetomada: false, inicioReal: null, bip1min: null
+      };
+      t.status = 'aberto';
+      registrar(t, 'Torneio aberto (aguardando início)');
+      salvar();
+    }
+    ui.aoVivoId = t.id; ui.view = 'aoVivo';
+    render();
+    telaCheia();
+  }
+
+  /* =========================== PAINEL AO VIVO =========================== */
+  function renderAoVivo() {
+    var t = torneioAtivo();
+    if (!t || !t.aoVivo) { ui.view = 'inicio'; render(); return; }
+    document.body.style.overflow = 'hidden';
+    var av = t.aoVivo, et = etapasDe(t), atual = et[av.idx];
+    var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
+    var cls = 'ao-vivo' + (av.pausado ? ' pausado' : '') + (atual && atual.tipo === 'break' ? ' em-break' : '') + (av.finalizado ? ' finalizado' : '');
+    var h = '<div class="' + cls + '" id="painel">';
+    h += '<header class="av-topo"><div><div class="av-nome">' + esc(t.nome) + '</div>' + (t.garantido.ativo ? '<div class="av-gar">Garantido ' + brl(t.garantido.valor) + '</div>' : '') +
+      '</div><div class="av-jogo">' + esc(t.modalidade + ' · ' + t.tipo + ' · ' + t.velocidade) + '</div><div class="av-hora" id="av-hora">' + hora(Date.now()) + '</div></header>';
+
+    h += '<aside class="av-esq"><div class="av-stat grande"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
+      '<div class="av-stat"><span>Buy-ins</span><b>' + res.cont.buyins + '</b></div><div class="av-stat"><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
+      '<div class="av-stat"><span>Add-ons</span><b>' + res.cont.addons + '</b></div><div class="av-stat grande bloco"><span>Premiação</span><b>' + brlC(res.arr.totalC) + '</b></div>' +
+      '<div class="av-titulo">Premiação prevista' + (res.premiados ? ' · ' + res.premiados + ' ' + plural(res.premiados, 'pago', 'pagos') : '') + '</div><ol class="av-lista av-premios">' +
+      (res.premiados ? res.premiosC.map(function (c, i) { return '<li><span>' + ordinal(i + 1) + '</span><b>' + brlC(c) + '</b></li>'; }).join('') : '<li><span>Aguardando inscrições</span></li>') + '</ol></aside>';
+
+    h += '<section class="av-centro"><div class="av-estado" id="av-estado"></div><div class="av-nivel" id="av-nivel"></div><div class="av-relogio" id="av-relogio"></div>' +
+      '<div id="av-blinds"></div><div class="av-media">Média de fichas: <b>' + (C.mediaFichas(res.cont, res.vals) === null ? '—' : num(C.mediaFichas(res.cont, res.vals))) + '</b></div>' +
+      '<div class="av-prox" id="av-prox"></div><div class="av-tbreak" id="av-tbreak"></div><div id="av-alertas"></div></section>';
+
+    h += '<aside class="av-dir"><div class="av-titulo">Estrutura · stack ' + num(t.estrutura.stackInicial) + '</div><ol class="av-lista av-estr" id="av-estr">' + et.map(function (e, i) {
+      var c = i === av.idx ? 'atual' : (i < av.idx ? 'passado' : '');
+      if (e.tipo === 'break') return '<li class="brk ' + c + '"><span>BREAK</span><span>' + e.durMs / 60000 + ' min</span></li>';
+      return '<li class="' + c + '"><span>' + e.nivel + '</span><span>' + e.durMs / 60000 + '\'</span><span>' + blinds(e) + '</span><span class="ante">' + (e.ante ? num(e.ante) : '') + '</span></li>';
+    }).join('') + '</ol></aside>';
+
+    var teclas = [['p', 'P', 'Pausar'], ['b', 'B', 'Jogadores'], ['r', 'R', 'Rebuy'], ['a', 'A', 'Add-on'], ['x', 'X', 'Eliminar'], ['t', 'T', 'Mesas'], ['l', 'L', 'Log']];
+    h += '<footer class="av-rodape"><button data-action="iniciar-torneio" class="primario pequeno"' + (av.iniciado ? ' disabled' : '') + '>' + (av.iniciado ? 'Torneio iniciado' : 'Iniciar torneio') + '</button>' +
+      '<div class="legenda">' + teclas.map(function (k) { return '<button data-action="tecla" data-k="' + k[0] + '"><kbd>' + k[1] + '</kbd> ' + k[2] + '</button>'; }).join('') +
+      '<button data-action="tecla" data-k="dir-menu"><kbd>Shift+←/→</kbd> nível · <kbd>Shift+↑/↓</kbd> ±1 min</button>' +
+      (av.finalizado ? '<button data-action="classificacao">Classificação</button>' : '') +
+      '<button data-action="tela-cheia">Tela cheia</button><button data-action="sair-painel">Início</button></div>' +
+      '<div class="av-salvo" id="av-salvo">Último salvamento: ' + (av.ultimoSalvamento ? hora(av.ultimoSalvamento) : '—') + '</div></footer>';
+    h += '</div>';
+    app.innerHTML = h;
+    atualizarRelogio();
+    var cur = $('#av-estr li.atual');
+    if (cur) cur.scrollIntoView({ block: 'center' });
+  }
+
+  // Atualização leve, chamada a cada 250 ms.
+  function atualizarRelogio() {
+    var t = torneioAtivo();
+    if (!t || !t.aoVivo || !$('#painel')) return;
+    var av = t.aoVivo, et = etapasDe(t), atual = et[av.idx], rem = restante(av);
+    $('#av-hora').textContent = hora(Date.now());
+    var estado = '';
+    if (av.finalizado) estado = 'TORNEIO FINALIZADO';
+    else if (!av.iniciado) estado = 'AGUARDANDO INÍCIO';
+    else if (av.pausado) estado = 'PAUSADO';
+    else if (av.fimEstrutura) estado = 'FIM DA ESTRUTURA';
+    $('#av-estado').textContent = estado;
+    var rel = $('#av-relogio');
+    rel.textContent = C.formatarMs(rem);
+    rel.classList.toggle('ultimo-minuto', rodando(av) && rem <= 60000);
+    var prox = C.proximoNivel(et, av.idx);
+    if (atual.tipo === 'break') {
+      $('#av-nivel').textContent = 'BREAK';
+      $('#av-blinds').innerHTML = prox ? '<div class="av-ante">A seguir: Nível ' + prox.nivel + '</div><div class="av-blinds">' + blinds(prox) + '</div>' + (prox.ante ? '<div class="av-ante">Ante ' + num(prox.ante) + '</div>' : '') : '';
+      $('#av-prox').textContent = prox ? 'Duração do nível ' + prox.nivel + ': ' + prox.durMs / 60000 + ' min' : '';
+    } else {
+      $('#av-nivel').textContent = 'NÍVEL ' + atual.nivel;
+      $('#av-blinds').innerHTML = '<div class="av-blinds">' + blinds(atual) + '</div>' + (atual.ante ? '<div class="av-ante">Ante ' + num(atual.ante) + '</div>' : '<div class="av-ante">&nbsp;</div>');
+      $('#av-prox').textContent = prox ? 'Próximo: Nível ' + prox.nivel + ' — ' + blinds(prox) + (prox.ante ? ' · ante ' + num(prox.ante) : '') + ' · ' + prox.durMs / 60000 + ' min' : 'Último nível da estrutura';
+    }
+    var tb = C.tempoAteProximoBreak(et, av.idx, rem);
+    $('#av-tbreak').textContent = tb === null ? '' : 'Próximo break em ' + C.formatarMs(tb);
+    var alertas = [];
+    if (av.avisoRetomada) alertas.push('Sistema retomado após interrupção. Confira o tempo e aperte P para continuar.');
+    if (av.fimEstrutura) alertas.push('Fim da estrutura: o último nível continua. Shift+→ repete o nível.');
+    if (av.mesasSorteadas && !av.finalizado) {
+      var d = C.desequilibrio(ocupacao(av), av.mesas);
+      if (d >= 2) alertas.push('Mesas desequilibradas (diferença de ' + d + ' jogadores). Tecla T.');
+    }
+    var alHtml = alertas.map(function (a) { return '<div class="av-alerta">' + esc(a) + '</div>'; }).join('');
+    var al = $('#av-alertas');
+    if (al.innerHTML !== alHtml) al.innerHTML = alHtml;
+  }
+
+  /* ========================= AÇÕES DO TORNEIO ========================= */
+  function descricaoEtapa(e) {
+    if (!e) return '';
+    return e.tipo === 'break' ? 'Break (' + e.durMs / 60000 + ' min)' : 'Nível ' + e.nivel + ' — ' + blinds(e) + (e.ante ? ' · ante ' + num(e.ante) : '');
+  }
+
+  function iniciarTorneio(t) {
+    var av = t.aoVivo;
+    if (av.iniciado) return;
+    av.iniciado = true; av.pausado = false; av.inicioReal = Date.now();
+    av.fimEtapaEm = Date.now() + av.msRestantes;
+    t.status = 'em andamento';
+    registrar(t, 'Torneio iniciado');
+    registrar(t, 'Início: ' + descricaoEtapa(etapasDe(t)[av.idx]));
+    bip(880, 0.3, 2);
+    salvar(); renderAoVivo();
+  }
+
+  function alternarPausa(t) {
+    var av = t.aoVivo;
+    if (av.finalizado) { toast('O torneio já foi finalizado.'); return; }
+    if (!av.iniciado) { toast('O torneio ainda não foi iniciado. Use o botão "Iniciar torneio".'); return; }
+    if (av.fimEstrutura) { toast('Fim da estrutura. Use Shift+→ para repetir o último nível.'); return; }
+    if (!av.pausado) {
+      av.msRestantes = Math.max(0, av.fimEtapaEm - Date.now()); av.fimEtapaEm = null; av.pausado = true;
+      registrar(t, 'Relógio pausado (' + C.formatarMs(av.msRestantes) + ' restantes)');
+    } else {
+      av.fimEtapaEm = Date.now() + av.msRestantes; av.pausado = false; av.avisoRetomada = false;
+      registrar(t, 'Relógio retomado (' + C.formatarMs(av.msRestantes) + ' restantes)');
+    }
+    salvar(); renderAoVivo();
+  }
+
+  function irParaEtapa(t, idx, motivo) {
+    var av = t.aoVivo, et = etapasDe(t);
+    av.idx = idx; av.fimEstrutura = false; av.bip1min = null;
+    var dur = et[idx].durMs;
+    if (av.iniciado && !av.pausado && !av.finalizado) av.fimEtapaEm = Date.now() + dur;
+    else { av.msRestantes = dur; av.fimEtapaEm = null; }
+    registrar(t, motivo + ': ' + descricaoEtapa(et[idx]));
+    salvar(); renderAoVivo();
+  }
+
+  function ajustarRelogio(t, delta) {
+    var av = t.aoVivo;
+    if (av.finalizado) return;
+    if (rodando(av)) av.fimEtapaEm = Math.max(Date.now() + 1000, av.fimEtapaEm + delta);
+    else {
+      av.msRestantes = Math.max(1000, (av.msRestantes || 0) + delta);
+      if (av.fimEstrutura && delta > 0) { av.fimEstrutura = false; if (av.iniciado && !av.pausado) { av.fimEtapaEm = Date.now() + av.msRestantes; } }
+    }
+    registrar(t, 'Diretor ajustou o relógio em ' + (delta > 0 ? '+' : '−') + '1 min (agora ' + C.formatarMs(restante(av)) + ')');
+    salvar(); renderAoVivo();
+  }
+
+  function finalizarTorneio(t) {
+    var av = t.aoVivo, vivos = av.jogadores.filter(function (j) { return !j.eliminado; });
+    if (vivos.length === 1) vivos[0].posicaoFinal = 1;
+    if (av.fimEtapaEm !== null && av.fimEtapaEm !== undefined) { av.msRestantes = Math.max(0, av.fimEtapaEm - Date.now()); av.fimEtapaEm = null; }
+    av.finalizado = true; av.avisoRetomada = false;
+    t.status = 'finalizado';
+    registrar(t, 'Torneio finalizado. Campeão: ' + (vivos[0] ? vivos[0].nome : '—'));
+    salvar();
+  }
+
+  /* ------------------ Seletor de jogador (por mesa ou nome) ------------------ */
+  function listaSeletor(av, busca, acao) {
+    var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
+    if (!ativos.length) return '<div class="vazio">Nenhum jogador ativo.</div>';
+    var b = String(busca || '').trim().toLowerCase();
+    var botao = function (j) {
+      return '<button data-m="' + acao + '" data-id="' + j.id + '">' + (j.mesa ? '<span class="dica">A' + j.assento + '</span> ' : '') + esc(j.nome) + '</button>';
+    };
+    if (b) {
+      var f = ativos.filter(function (j) { return j.nome.toLowerCase().indexOf(b) >= 0 || String(j.documento || '').toLowerCase().indexOf(b) >= 0; });
+      return f.length ? '<div class="jog-btns">' + f.map(function (j) { return botao(j).replace('</button>', ' <span class="dica">· ' + ondeSenta(j) + '</span></button>'); }).join('') + '</div>' : '<div class="vazio">Ninguém encontrado.</div>';
+    }
+    var grupos = {};
+    ativos.forEach(function (j) { var k = j.mesa || 0; (grupos[k] = grupos[k] || []).push(j); });
+    return Object.keys(grupos).map(Number).sort(function (a, c) { return (a || 999) - (c || 999); }).map(function (m) {
+      return '<div class="grupo-mesa"><h4>' + (m ? 'Mesa ' + m : 'Sem mesa') + '</h4><div class="jog-btns">' +
+        grupos[m].sort(function (a, c) { return (a.assento || 0) - (c.assento || 0) || a.nome.localeCompare(c.nome); }).map(botao).join('') + '</div></div>';
+    }).join('');
+  }
+
+  /* ------------------------------ B: inscrições ------------------------------ */
+  function modalInscricao(t) {
+    var av = t.aoVivo, et = etapasDe(t), vals = C.valoresTorneio(t), e = t.estrutura;
+    var linhas = [{ nome: '', documento: '', rebuys: 0, addon: false }], resultado = null, erro = '';
+    var cfg = abrirModal({
+      titulo: 'Novos jogadores (B)',
+      render: function () {
+        var ctx = ctxRegras(t);
+        var ins = av.finalizado ? { ok: false, motivo: 'O torneio já foi finalizado.' } : C.regraInscricao(e, av.iniciado, ctx.nivelEf);
+        if (resultado) {
+          return '<div class="ok"><b>' + resultado.length + ' ' + plural(resultado.length, 'jogador inscrito', 'jogadores inscritos') + '.</b></div><table><thead><tr><th>Jogador</th><th>Lugar</th></tr></thead><tbody>' +
+            resultado.map(function (j) { return '<tr><td>' + esc(j.nome) + '</td><td><b>' + esc(ondeSenta(j)) + '</b></td></tr>'; }).join('') + '</tbody></table>' +
+            (av.mesasSorteadas ? '' : '<p class="dica">As mesas ainda não foram sorteadas. Use a tecla T para sortear.</p>') +
+            '<div class="modal-rodape"><button data-m="mais">Inscrever mais</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        }
+        if (!ins.ok) return '<div class="erro">' + esc(ins.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        var rb = C.regraRebuy(e, ctx, { rebuys: 0, eliminado: false, nome: 'O jogador' }, 1);
+        var ad = C.regraAddon(e, et, ctx, { addons: 0, eliminado: false });
+        var h = '<p class="dica">Buy-in: <b>' + brl(vals.buyin) + '</b> (' + num(vals.stack) + ' fichas). Inscrição aberta até o nível ' + C.limiteInscricaoTardia(e) + '.</p>' +
+          '<table><thead><tr><th>#</th><th>Nome *</th><th>Documento</th><th>Buy-in</th><th>Rebuys</th><th>Add-on</th><th></th></tr></thead><tbody>';
+        linhas.forEach(function (l, i) {
+          h += '<tr><td>' + (i + 1) + '</td><td><input data-i="' + i + '" data-campo="nome" value="' + esc(l.nome) + '" style="width:14em"' + (i === linhas.length - 1 ? ' autofocus' : '') + '></td>' +
+            '<td><input data-i="' + i + '" data-campo="documento" value="' + esc(l.documento) + '" style="width:9em"></td><td>' + brl(vals.buyin) + '</td>' +
+            '<td><input type="number" min="0" data-i="' + i + '" data-campo="rebuys" value="' + l.rebuys + '" style="width:4.5em"' + (rb.ok ? '' : ' disabled title="' + esc(rb.motivo) + '"') + '></td>' +
+            '<td><input type="checkbox" data-i="' + i + '" data-campo="addon"' + (l.addon ? ' checked' : '') + (ad.ok ? '' : ' disabled title="' + esc(ad.motivo) + '"') + '></td>' +
+            '<td>' + (linhas.length > 1 ? '<button class="pequeno perigo" data-m="remover" data-i="' + i + '">✕</button>' : '') + '</td></tr>';
+        });
+        h += '</tbody></table>';
+        if (!rb.ok) h += '<div class="dica">Rebuy indisponível: ' + esc(rb.motivo) + '</div>';
+        if (!ad.ok) h += '<div class="dica">Add-on indisponível: ' + esc(ad.motivo) + '</div>';
+        if (erro) h += '<div class="erro">' + esc(erro) + '</div>';
+        h += '<div class="modal-rodape"><button data-m="adicionar">+ jogador</button><span style="flex:1"></span><button data-m="fechar">Cancelar</button>' +
+          '<button class="primario" data-m="confirmar">Confirmar inscrições</button></div><p class="dica">Dica: Enter no campo nome adiciona outra linha.</p>';
+        return h;
+      },
+      aoInput: function (el) {
+        if (el.dataset.i === undefined) return;
+        var l = linhas[+el.dataset.i], c = el.dataset.campo;
+        if (c === 'addon') l.addon = el.checked;
+        else if (c === 'rebuys') l.rebuys = Math.max(0, Math.floor(Number(el.value) || 0));
+        else l[c] = el.value;
+      },
+      aoTecla: function (ev) {
+        if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.campo === 'nome') {
+          ev.preventDefault();
+          linhas.push({ nome: '', documento: '', rebuys: 0, addon: false });
+          cfg.redesenhar();
+        }
+      },
+      acoes: {
+        adicionar: function () { linhas.push({ nome: '', documento: '', rebuys: 0, addon: false }); cfg.redesenhar(); },
+        remover: function (b) { linhas.splice(+b.dataset.i, 1); cfg.redesenhar(); },
+        mais: function () { resultado = null; linhas = [{ nome: '', documento: '', rebuys: 0, addon: false }]; cfg.redesenhar(); },
+        confirmar: function () {
+          var ctx = ctxRegras(t);
+          var ins = C.regraInscricao(e, av.iniciado, ctx.nivelEf);
+          if (!ins.ok) { erro = ins.motivo; cfg.redesenhar(); return; }
+          var validas = linhas.filter(function (l) { return l.nome.trim() || l.documento.trim(); });
+          if (!validas.length) { erro = 'Informe o nome de pelo menos um jogador.'; cfg.redesenhar(); return; }
+          var semNome = validas.filter(function (l) { return !l.nome.trim(); });
+          if (semNome.length) { erro = 'Toda linha preenchida precisa de nome.'; cfg.redesenhar(); return; }
+          for (var i = 0; i < validas.length; i++) {
+            var l = validas[i];
+            if (l.rebuys > 0) {
+              var r = C.regraRebuy(e, ctx, { rebuys: 0, eliminado: false, nome: l.nome.trim() }, 1);
+              if (r.ok && e.rebuy.limiteModo === 'n' && l.rebuys > e.rebuy.limiteN) r = { ok: false, motivo: l.nome.trim() + ': limite de ' + e.rebuy.limiteN + ' rebuy(s) por jogador.' };
+              if (!r.ok) { erro = r.motivo; cfg.redesenhar(); return; }
+            }
+            if (l.addon) {
+              var a = C.regraAddon(e, et, ctx, { addons: 0 });
+              if (!a.ok) { erro = a.motivo; cfg.redesenhar(); return; }
+            }
+          }
+          var novos = [];
+          validas.forEach(function (l) {
+            var j = {
+              id: av.proxId++, nome: l.nome.trim(), documento: l.documento.trim(), buyins: 1, rebuys: l.rebuys || 0, addons: l.addon ? 1 : 0,
+              eliminado: false, posicaoFinal: null, horaEntrada: Date.now(), mesa: null, assento: null
+            };
+            av.jogadores.push(j);
+            if (av.mesasSorteadas) acomodar(t, j);
+            registrar(t, 'Jogador entrou: ' + j.nome + (j.mesa ? ' (' + ondeSenta(j) + ')' : ''));
+            if (j.rebuys) registrar(t, 'Rebuy na inscrição: ' + j.nome + ' (' + j.rebuys + ')');
+            if (j.addons) registrar(t, 'Add-on na inscrição: ' + j.nome);
+            novos.push(j);
+          });
+          salvar(); renderAoVivo();
+          resultado = novos; erro = '';
+          cfg.redesenhar();
+        }
+      }
+    });
+  }
+
+  // Coloca o jogador na mesa com menos gente, em assento livre sorteado. Abre mesa nova se todas estiverem cheias.
+  function acomodar(t, j) {
+    var av = t.aoVivo, oc = ocupacao(av);
+    var a = C.escolherAssento(oc, av.mesas, t.maxPorMesa, Math.random);
+    if (!a) {
+      var nova = av.mesas.length ? Math.max.apply(null, av.mesas) + 1 : 1;
+      av.mesas.push(nova);
+      registrar(t, 'Mesa ' + nova + ' aberta (todas as mesas estavam cheias)');
+      a = C.escolherAssento(ocupacao(av), av.mesas, t.maxPorMesa, Math.random);
+    }
+    j.mesa = a.mesa; j.assento = a.assento;
+  }
+
+  /* -------------------------------- R: rebuy -------------------------------- */
+  function modalRebuy(t) {
+    var av = t.aoVivo, e = t.estrutura, vals = C.valoresTorneio(t);
+    var st = { busca: '', id: null, qtd: 1, conf: false };
+    var textoCond = { zeradas: 'Confirmo que o jogador está com fichas zeradas', abaixoLimite: 'Confirmo que o jogador está com ' + num(vals.rebuyLimiteFichas) + ' fichas ou menos', qualquer: '' }[e.rebuy.condicao];
+    var cfg = abrirModal({
+      titulo: 'Rebuy (R)',
+      render: function () {
+        var ctx = ctxRegras(t);
+        var geral = C.regraRebuy(e, ctx, null, 1);
+        if (!geral.ok) return '<div class="erro">' + esc(geral.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (st.id === null) {
+          return '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
+            '<div id="m-lista">' + listaSeletor(av, st.busca, 'sel') + '</div>';
+        }
+        var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctx, j, st.qtd);
+        var h = '<h3>' + esc(j.nome) + ' <span class="dica">· ' + esc(ondeSenta(j)) + ' · rebuys feitos: ' + (j.rebuys || 0) +
+          (e.rebuy.limiteModo === 'n' ? ' de ' + e.rebuy.limiteN : '') + '</span></h3>';
+        h += '<div class="linha"><label><input type="radio" name="qtd" value="1" data-campo="qtd"' + (st.qtd === 1 ? ' checked' : '') + '> Rebuy simples — ' + brl(vals.rebuyValor) + ' · ' + num(vals.rebuyFichas) + ' fichas</label>';
+        if (e.rebuy.duploPermitido) h += '<label><input type="radio" name="qtd" value="2" data-campo="qtd"' + (st.qtd === 2 ? ' checked' : '') + '> Rebuy duplo — ' + brl(vals.rebuyValor * 2) + ' · ' + num(vals.rebuyFichas * 2) + ' fichas (conta 2)</label>';
+        h += '</div>';
+        if (!chk.ok) h += '<div class="erro"><b>Rebuy bloqueado:</b> ' + esc(chk.motivo) + '</div>';
+        else if (textoCond) h += '<p><label><input type="checkbox" data-campo="conf"' + (st.conf ? ' checked' : '') + '> ' + esc(textoCond) + '</label></p>';
+        h += '<div class="modal-rodape"><button data-m="voltar">Escolher outro jogador</button><button data-m="fechar">Cancelar</button><button class="primario" data-m="confirmar"' +
+          (chk.ok && (!textoCond || st.conf) ? '' : ' disabled') + '>Confirmar rebuy</button></div>';
+        return h;
+      },
+      aoInput: function (el) {
+        var c = el.dataset.campo;
+        if (c === 'busca') { st.busca = el.value; $('#m-lista', cfg.corpo).innerHTML = listaSeletor(av, st.busca, 'sel'); }
+        else if (c === 'qtd') { st.qtd = Number(el.value); cfg.redesenhar(); }
+        else if (c === 'conf') { st.conf = el.checked; cfg.redesenhar(); }
+      },
+      acoes: {
+        sel: function (b) { st.id = Number(b.dataset.id); st.qtd = 1; st.conf = false; cfg.redesenhar(); },
+        voltar: function () { st.id = null; cfg.redesenhar(); },
+        confirmar: function () {
+          var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctxRegras(t), j, st.qtd);
+          if (!chk.ok) { cfg.redesenhar(); return; }
+          j.rebuys = (j.rebuys || 0) + st.qtd;
+          registrar(t, (st.qtd === 2 ? 'Rebuy duplo: ' : 'Rebuy: ') + j.nome + ' (total ' + j.rebuys + ')');
+          salvar(); renderAoVivo(); fecharModal(cfg);
+          toast((st.qtd === 2 ? 'Rebuy duplo' : 'Rebuy') + ' registrado para ' + j.nome + '.', 'ok');
+        }
+      }
+    });
+  }
+
+  /* ------------------------------- A: add-on ------------------------------- */
+  function modalAddon(t) {
+    var av = t.aoVivo, e = t.estrutura, et = etapasDe(t), vals = C.valoresTorneio(t), marcados = {};
+    var cfg = abrirModal({
+      titulo: 'Add-on (A)',
+      render: function () {
+        var ctx = ctxRegras(t), jan = C.regraAddon(e, et, ctx, null);
+        if (!jan.ok) return '<div class="erro">' + esc(jan.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
+        var grupos = {};
+        ativos.forEach(function (j) { var k = j.mesa || 0; (grupos[k] = grupos[k] || []).push(j); });
+        var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length;
+        var h = '<p>Add-on: <b>' + brl(vals.addonValor) + '</b> por <b>' + num(vals.addonFichas) + '</b> fichas, 1 por jogador.</p><div class="linha" style="margin-bottom:.6em"><button data-m="todos" autofocus>Marcar todos</button><button data-m="nenhum">Desmarcar todos</button></div>';
+        Object.keys(grupos).map(Number).sort(function (a, c) { return (a || 999) - (c || 999); }).forEach(function (m) {
+          h += '<div class="grupo-mesa"><h4>' + (m ? 'Mesa ' + m : 'Sem mesa') + ' <button class="pequeno" data-m="mesa" data-mesa="' + m + '">marcar mesa</button></h4><div class="jog-btns">';
+          grupos[m].sort(function (a, c) { return (a.assento || 0) - (c.assento || 0); }).forEach(function (j) {
+            var pode = C.regraAddon(e, et, ctx, j);
+            h += '<label style="min-width:13em"><input type="checkbox" data-id="' + j.id + '"' + (marcados[j.id] ? ' checked' : '') + (pode.ok ? '' : ' disabled') + '> ' + esc(j.nome) +
+              (pode.ok ? '' : ' <span class="dica">(' + esc(pode.motivo.replace(' (limite de 1 por jogador)', '')) + ')</span>') + '</label>';
+          });
+          h += '</div></div>';
+        });
+        h += '<div class="modal-rodape"><button data-m="fechar">Cancelar</button><button class="primario" data-m="confirmar"' + (n ? '' : ' disabled') + '>Confirmar add-on (' + n + ' · ' + brl(vals.addonValor * n) + ')</button></div>';
+        return h;
+      },
+      aoChange: function (el) { if (el.dataset.id) { marcados[el.dataset.id] = el.checked; cfg.redesenhar(); } },
+      acoes: {
+        todos: function () { marcarAddon(null); },
+        nenhum: function () { marcados = {}; cfg.redesenhar(); },
+        mesa: function (b) { marcarAddon(Number(b.dataset.mesa)); },
+        confirmar: function () {
+          var ctx = ctxRegras(t), feitos = [];
+          av.jogadores.forEach(function (j) {
+            if (!marcados[j.id]) return;
+            if (!C.regraAddon(e, et, ctx, j).ok) return;
+            j.addons = 1; feitos.push(j.nome);
+            registrar(t, 'Add-on: ' + j.nome);
+          });
+          salvar(); renderAoVivo(); fecharModal(cfg);
+          toast(feitos.length + ' add-on(s) registrado(s).', 'ok');
+        }
+      }
+    });
+    function marcarAddon(mesa) {
+      var ctx = ctxRegras(t);
+      av.jogadores.forEach(function (j) {
+        if (j.eliminado) return;
+        if (mesa !== null && (j.mesa || 0) !== mesa) return;
+        if (C.regraAddon(e, et, ctx, j).ok) marcados[j.id] = true;
+      });
+      cfg.redesenhar();
+    }
+  }
+
+  /* ---------------------------- X: eliminação ---------------------------- */
+  function modalEliminacao(t) {
+    var av = t.aoVivo, st = { busca: '', id: null, feito: null };
+    var cfg = abrirModal({
+      titulo: 'Jogador eliminado (X)',
+      render: function () {
+        if (st.feito) {
+          return '<div class="ok" style="font-size:1.2em">' + esc(st.feito.nome) + ' foi eliminado em <b>' + ordinal(st.feito.pos) + ' lugar</b>.' +
+            (st.feito.premioC ? ' Prêmio: <b>' + brlC(st.feito.premioC) + '</b>.' : '') + '</div>' +
+            (st.feito.assento ? '<p class="dica">Assento liberado: ' + esc(st.feito.assento) + '.</p>' : '') +
+            '<div class="modal-rodape"><button data-m="outro">Eliminar outro</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        }
+        if (!av.iniciado) return '<div class="erro">O torneio ainda não começou.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (av.finalizado) return '<div class="erro">O torneio já foi finalizado.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (st.id === null) {
+          return '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
+            '<div id="m-lista">' + listaSeletor(av, st.busca, 'sel') + '</div>';
+        }
+        var j = jogadorPorId(av, st.id);
+        var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
+        var pos = res.cont.restantes, premio = pos <= res.premiados ? res.premiosC[pos - 1] : 0;
+        return '<p style="font-size:1.2em">Eliminar <b>' + esc(j.nome) + '</b> (' + esc(ondeSenta(j)) + ') em <b>' + ordinal(pos) + ' lugar</b>?</p>' +
+          (premio ? '<div class="ok">No dinheiro: prêmio previsto de <b>' + brlC(premio) + '</b>.</div>' : '<p class="dica">Fora da zona de premiação (' + res.premiados + ' pagos).</p>') +
+          (pos === 2 ? '<div class="aviso">Esta eliminação encerra o torneio e define o campeão.</div>' : '') +
+          '<div class="modal-rodape"><button data-m="voltar">Escolher outro</button><button data-m="fechar">Cancelar</button><button class="perigo" data-m="confirmar" autofocus>Confirmar eliminação</button></div>';
+      },
+      aoInput: function (el) {
+        if (el.dataset.campo === 'busca') { st.busca = el.value; $('#m-lista', cfg.corpo).innerHTML = listaSeletor(av, st.busca, 'sel'); }
+      },
+      acoes: {
+        sel: function (b) { st.id = Number(b.dataset.id); cfg.redesenhar(); },
+        voltar: function () { st.id = null; cfg.redesenhar(); },
+        outro: function () { st = { busca: '', id: null, feito: null }; cfg.redesenhar(); },
+        confirmar: function () {
+          var j = jogadorPorId(av, st.id);
+          if (!j || j.eliminado) return;
+          var res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
+          var pos = res.cont.restantes, premio = pos <= res.premiados ? res.premiosC[pos - 1] : 0;
+          var lugar = j.mesa ? ondeSenta(j) : '';
+          j.eliminado = true; j.posicaoFinal = pos; j.horaEliminacao = Date.now();
+          j.mesaAnterior = j.mesa; j.assentoAnterior = j.assento; j.mesa = null; j.assento = null;
+          registrar(t, j.nome + ' eliminado em ' + ordinal(pos) + ' lugar' + (premio ? ' (prêmio ' + brlC(premio) + ')' : '') + (lugar ? ' — ' + lugar + ' liberado' : ''));
+          if (pos === 2) {
+            finalizarTorneio(t);
+            fecharModal(cfg); renderAoVivo();
+            bip(990, 0.25, 4);
+            modalClassificacao(t);
+            return;
+          }
+          salvar(); renderAoVivo();
+          st.feito = { nome: j.nome, pos: pos, premioC: premio, assento: lugar };
+          cfg.redesenhar();
+        }
+      }
+    });
+  }
+
+  function modalClassificacao(t) {
+    var av = t.aoVivo, res = C.resumoPremiacao(t, premiacaoDe(t), av.jogadores);
+    var campeao = av.jogadores.filter(function (j) { return j.posicaoFinal === 1; })[0];
+    var ord = av.jogadores.slice().sort(function (a, b) { return (a.posicaoFinal || 9999) - (b.posicaoFinal || 9999); });
+    abrirModal({
+      titulo: 'Classificação final — ' + t.nome, classe: 'imprimivel',
+      render: function () {
+        return (campeao ? '<div class="campeao">🏆 Campeão: <b>' + esc(campeao.nome) + '</b>' + (res.premiosC[0] ? '<div style="font-size:.6em">' + brlC(res.premiosC[0]) + '</div>' : '') + '</div>' : '') +
+          '<p class="dica">' + res.cont.entradas + ' entradas · ' + res.cont.rebuys + ' rebuys · ' + res.cont.addons + ' add-ons · premiação total ' + brlC(res.arr.totalC) + '</p>' +
+          '<table><thead><tr><th>Posição</th><th>Jogador</th><th>Documento</th><th class="num">Rebuys</th><th class="num">Add-on</th><th class="num">Prêmio</th></tr></thead><tbody>' +
+          ord.map(function (j) {
+            var p = j.posicaoFinal && j.posicaoFinal <= res.premiados ? res.premiosC[j.posicaoFinal - 1] : 0;
+            return '<tr><td>' + (j.posicaoFinal ? ordinal(j.posicaoFinal) : '—') + '</td><td>' + esc(j.nome) + '</td><td>' + esc(j.documento) + '</td><td class="num">' + (j.rebuys || 0) +
+              '</td><td class="num">' + (j.addons ? 'sim' : '—') + '</td><td class="num">' + (p ? '<b>' + brlC(p) + '</b>' : '—') + '</td></tr>';
+          }).join('') + '</tbody></table><div class="modal-rodape"><button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+      },
+      acoes: { imprimir: function () { window.print(); } }
+    });
+  }
+
+  /* -------------------------------- T: mesas -------------------------------- */
+  function gradeMesas(t) {
+    var av = t.aoVivo, porMesa = {};
+    av.jogadores.forEach(function (j) { if (!j.eliminado && j.mesa) (porMesa[j.mesa] = porMesa[j.mesa] || []).push(j); });
+    return '<div class="mesas-grade">' + av.mesas.slice().sort(function (a, b) { return a - b; }).map(function (m) {
+      var js = (porMesa[m] || []).sort(function (a, b) { return a.assento - b.assento; });
+      return '<div class="mesa-card"><h4>Mesa ' + m + ' <span class="dica">(' + js.length + '/' + t.maxPorMesa + ')</span></h4><ol>' +
+        js.map(function (j) { return '<li><span class="ass">' + j.assento + '</span><span>' + esc(j.nome) + '</span></li>'; }).join('') + '</ol></div>';
+    }).join('') + '</div>';
+  }
+
+  function modalMesas(t) {
+    var av = t.aoVivo, movs = null, erro = '';
+    var cfg = abrirModal({
+      titulo: 'Mesas (T) — ' + t.nome, classe: 'imprimivel',
+      render: function () {
+        var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
+        if (av.finalizado) return '<div class="aviso">Torneio finalizado.</div>' + (av.mesasSorteadas ? gradeMesas(t) : '') + '<div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        if (!av.mesasSorteadas) {
+          if (!ativos.length) return '<div class="vazio">Inscreva jogadores (tecla B) antes de sortear as mesas.</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+          var tam = C.tamanhosEquilibrados(ativos.length, t.maxPorMesa);
+          return '<p style="font-size:1.15em">' + ativos.length + ' jogadores, máximo ' + t.maxPorMesa + ' por mesa → <b>' + tam.length + ' ' + plural(tam.length, 'mesa', 'mesas') + '</b> (' + tam.join(' / ') + ').</p>' +
+            '<div class="modal-rodape"><button data-m="fechar">Cancelar</button><button class="primario" data-m="sortear" autofocus>Sortear mesas e assentos</button></div>';
+        }
+        var h = '';
+        if (movs) {
+          h += '<div class="ok"><b>Redistribuição:</b><table><tbody>' + movs.map(function (m) {
+            var j = jogadorPorId(av, m.id);
+            return '<tr><td>' + esc(j.nome) + '</td><td>→ <b>Mesa ' + m.mesa + ' / Assento ' + m.assento + '</b></td></tr>';
+          }).join('') + '</tbody></table></div>';
+        }
+        var d = C.desequilibrio(ocupacao(av), av.mesas);
+        if (d >= 2) h += '<div class="aviso">Mesas desequilibradas: diferença de ' + d + ' jogadores entre a mais cheia e a mais vazia.</div>';
+        var semMesa = ativos.filter(function (j) { return !j.mesa; });
+        if (semMesa.length) h += '<div class="aviso">' + semMesa.length + ' jogador(es) sem mesa. <button data-m="acomodar">Acomodar agora</button></div>';
+        if (erro) h += '<div class="erro">' + esc(erro) + '</div>';
+        h += gradeMesas(t);
+        h += '<div class="modal-rodape nao-imprimir">';
+        if (av.mesas.length > 1) {
+          h += '<label>Fechar mesa <select data-campo="fechar">' + av.mesas.slice().sort(function (a, b) { return a - b; }).map(function (m) { return '<option value="' + m + '">Mesa ' + m + '</option>'; }).join('') +
+            '</select></label><button class="perigo" data-m="fecharMesa">Fechar e redistribuir</button><span style="flex:1"></span>';
+        }
+        if (!av.iniciado) h += '<button data-m="resortear">Sortear novamente</button>';
+        h += '<button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        return h;
+      },
+      acoes: {
+        sortear: function () { sortear(); },
+        resortear: function () {
+          confirmar('Sortear novamente?', 'Todos os jogadores receberão novas mesas e assentos.', 'Sortear novamente').then(function (ok) { if (ok) sortear(); });
+        },
+        acomodar: function () {
+          av.jogadores.forEach(function (j) { if (!j.eliminado && !j.mesa) { acomodar(t, j); registrar(t, 'Jogador acomodado: ' + j.nome + ' (' + ondeSenta(j) + ')'); } });
+          salvar(); renderAoVivo(); cfg.redesenhar();
+        },
+        imprimir: function () { window.print(); },
+        fecharMesa: function () {
+          var mesa = Number($('[data-campo=fechar]', cfg.corpo).value);
+          confirmar('Fechar a mesa ' + mesa + '?', 'Os jogadores dessa mesa serão redistribuídos aleatoriamente nos assentos livres das outras mesas.', 'Fechar mesa ' + mesa, true).then(function (ok) {
+            if (!ok) return;
+            var ids = av.jogadores.filter(function (j) { return !j.eliminado && j.mesa === mesa; }).map(function (j) { return j.id; });
+            var r = C.fecharMesa(mesa, ids, ocupacao(av), av.mesas, t.maxPorMesa, Math.random);
+            if (!r.ok) { erro = r.motivo; movs = null; cfg.redesenhar(); return; }
+            r.movimentos.forEach(function (m) { var j = jogadorPorId(av, m.id); j.mesa = m.mesa; j.assento = m.assento; });
+            av.mesas = r.mesasAtivas;
+            registrar(t, 'Mesa ' + mesa + ' fechada: ' + (r.movimentos.length ? r.movimentos.map(function (m) { return jogadorPorId(av, m.id).nome + ' → M' + m.mesa + '/A' + m.assento; }).join(', ') : 'sem jogadores'));
+            movs = r.movimentos; erro = '';
+            salvar(); renderAoVivo(); cfg.redesenhar();
+          });
+        }
+      }
+    });
+    function sortear() {
+      var ativos = av.jogadores.filter(function (j) { return !j.eliminado; });
+      var r = C.sortearMesas(ativos.map(function (j) { return j.id; }), t.maxPorMesa, Math.random);
+      ativos.forEach(function (j) { var a = r.assentos[j.id]; j.mesa = a.mesa; j.assento = a.assento; });
+      av.mesas = r.mesas; av.mesasSorteadas = true; movs = null; erro = '';
+      registrar(t, 'Sorteio de mesas: ' + ativos.length + ' jogadores em ' + r.mesas.length + ' mesa(s) (' + r.tamanhos.join('/') + ')');
+      salvar(); renderAoVivo(); cfg.redesenhar();
+    }
+  }
+
+  /* --------------------------------- L: log --------------------------------- */
+  function modalLog(t) {
+    abrirModal({
+      titulo: 'Log do torneio (L)',
+      render: function () {
+        var log = t.aoVivo.log.slice().reverse();
+        return '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Evento</th></tr></thead><tbody>' + log.map(function (l) {
+          return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td>' + esc(l.msg) + '</td></tr>';
+        }).join('') + '</tbody></table><div class="modal-rodape"><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+      }
+    });
+  }
+
+  function modalDiretor() {
+    abrirModal({
+      titulo: 'Controles do diretor', classe: 'estreito',
+      render: function () {
+        return '<ul style="line-height:1.9"><li><b>Shift + →</b> avança para a próxima etapa (no fim da estrutura, repete o último nível)</li><li><b>Shift + ←</b> volta uma etapa</li>' +
+          '<li><b>Shift + ↑</b> soma 1 minuto ao relógio</li><li><b>Shift + ↓</b> tira 1 minuto do relógio</li><li><b>Esc</b> fecha janelas</li></ul><p class="dica">Tudo fica registrado no log. Desfazer (Ctrl+Z) fica para a próxima versão.</p>' +
+          '<div class="modal-rodape"><button data-m="volta">← Voltar etapa</button><button data-m="avanca">Avançar etapa →</button><button data-m="menos">−1 min</button><button data-m="mais">+1 min</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+      },
+      acoes: {
+        volta: function () { comandoDiretor('ArrowLeft'); }, avanca: function () { comandoDiretor('ArrowRight'); },
+        menos: function () { comandoDiretor('ArrowDown'); }, mais: function () { comandoDiretor('ArrowUp'); }
+      }
+    });
+  }
+
+  function comandoDiretor(tecla) {
+    var t = torneioAtivo();
+    if (!t || t.aoVivo.finalizado) return;
+    var av = t.aoVivo, n = etapasDe(t).length;
+    if (tecla === 'ArrowRight') {
+      if (av.idx < n - 1) irParaEtapa(t, av.idx + 1, 'Diretor avançou');
+      else irParaEtapa(t, av.idx, 'Diretor repetiu o último nível');
+    } else if (tecla === 'ArrowLeft') {
+      if (av.idx > 0) irParaEtapa(t, av.idx - 1, 'Diretor voltou');
+      else irParaEtapa(t, 0, 'Diretor reiniciou a etapa');
+    } else if (tecla === 'ArrowUp') ajustarRelogio(t, 60000);
+    else if (tecla === 'ArrowDown') ajustarRelogio(t, -60000);
+  }
+
+  /* ============================== ATALHOS ============================== */
+  function emCampoTexto(el) {
+    if (!el || !el.tagName) return false;
+    var tag = el.tagName;
+    if (tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable) return true;
+    if (tag === 'INPUT') return ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].indexOf(el.type) < 0;
+    return false;
+  }
+
+  function executarAtalho(k) {
+    var t = torneioAtivo();
+    if (!t) return;
+    switch (k) {
+      case 'p': alternarPausa(t); break;
+      case 'b': modalInscricao(t); break;
+      case 'r': modalRebuy(t); break;
+      case 'a': modalAddon(t); break;
+      case 'x': modalEliminacao(t); break;
+      case 't': modalMesas(t); break;
+      case 'l': modalLog(t); break;
+      case 'dir-menu': modalDiretor(); break;
+    }
+  }
+
+  document.addEventListener('keydown', function (ev) {
+    prepararAudio();
+    if (ev.key === 'Escape') { if (modais.length) { ev.preventDefault(); fecharModal(); } return; }
+    if (ui.view !== 'aoVivo' || !torneioAtivo()) return;
+    if (emCampoTexto(ev.target)) return; // atalhos não disparam dentro de campos de texto
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (ev.shiftKey && /^Arrow(Left|Right|Up|Down)$/.test(ev.key)) {
+      if (modais.length) return;
+      ev.preventDefault(); comandoDiretor(ev.key); return;
+    }
+    var k = (ev.key || '').toLowerCase();
+    if ('pbraxtl'.indexOf(k) < 0 || k.length !== 1) return;
+    if (modais.length && k !== 'p') return; // com janela aberta, só P funciona
+    ev.preventDefault();
+    executarAtalho(k);
+  });
+  document.addEventListener('pointerdown', prepararAudio);
+
+  /* ======================= EVENTOS DAS TELAS DE CADASTRO ======================= */
+  function lerValor(el) {
+    var tp = el.getAttribute('data-type');
+    if (tp === 'bool') return el.checked;
+    if (tp === 'num') return el.value === '' ? '' : Number(el.value);
+    return el.value;
+  }
+
+  app.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (el.dataset.preview) { ui.preview[el.dataset.preview] = el.value; atualizarPreview(); return; }
+    if (!el.dataset.path || !ui.draft) return;
+    if (el.type === 'checkbox' || el.tagName === 'SELECT') return; // tratados no change
+    setCaminho(ui.draft, el.dataset.path, lerValor(el));
+    if (ui.view === 'editarPremiacao') atualizarPreview();
+  });
+
+  app.addEventListener('change', function (ev) {
+    var el = ev.target;
+    if (el.dataset.actionChange === 'escolher-estrutura') { escolherEstrutura(el.value); return; }
+    if (!el.dataset.path || !ui.draft) return;
+    setCaminho(ui.draft, el.dataset.path, lerValor(el));
+    if (ui.view === 'editarTorneio' && el.dataset.path === 'velocidade') aplicarVelocidade(ui.draft);
+    if (el.hasAttribute('data-rerender')) {
+      var y = window.scrollY;
+      render();
+      window.scrollTo(0, y);
+    }
+  });
+
+  function irPara(view) { ui.view = view; ui.draft = null; render(); window.scrollTo(0, 0); }
+
+  app.addEventListener('click', function (ev) {
+    var nav = ev.target.closest('[data-nav]');
+    if (nav) { irPara(nav.dataset.nav); return; }
+    var b = ev.target.closest('[data-action]');
+    if (!b || b.disabled) return;
+    var a = b.dataset.action, id = b.dataset.id, t, y;
+    switch (a) {
+      case 'novo-torneio':
+        if (!db.estruturasTorneio.length || !db.estruturasPremiacao.length) { toast('Cadastre antes uma estrutura de torneio e uma de premiação.', 'erro'); return; }
+        ui.draft = novoTorneio(); ui.draftNovo = true; ui.view = 'editarTorneio';
+        ui.draft.estruturaOrigemId = db.estruturasTorneio[0].id;
+        render(); escolherEstrutura(db.estruturasTorneio[0].id); break;
+      case 'editar-torneio':
+        t = porId(db.torneios, id);
+        if (t.aoVivo && t.aoVivo.iniciado) { toast('Torneio já iniciado: a estrutura está bloqueada.', 'erro'); return; }
+        ui.draft = clonar(t); ui.draftNovo = false; ui.view = 'editarTorneio'; render(); window.scrollTo(0, 0); break;
+      case 'duplicar-torneio':
+        t = clonar(porId(db.torneios, id));
+        t.id = uid('trn'); t.nome += ' (cópia)'; t.status = 'cadastrado'; t.aoVivo = null;
+        db.torneios.push(t); salvar(); render(); toast('Torneio duplicado.', 'ok'); break;
+      case 'excluir-torneio':
+        t = porId(db.torneios, id);
+        confirmar('Excluir torneio', 'Excluir <b>' + esc(t.nome) + '</b>' + (t.status === 'em andamento' ? ' <b>que está em andamento</b>' : '') + '? Isso não pode ser desfeito.', 'Excluir', true).then(function (ok) {
+          if (!ok) return;
+          db.torneios = db.torneios.filter(function (x) { return x.id !== id; });
+          if (ui.aoVivoId === id) ui.aoVivoId = null;
+          salvar(); if (ui.view === 'resumo') ui.view = 'torneios'; render();
+        });
+        break;
+      case 'resumo': ui.selId = id; ui.view = 'resumo'; render(); window.scrollTo(0, 0); break;
+      case 'abrir-torneio': abrirTorneio(porId(db.torneios, id)); break;
+      case 'retomar': abrirTorneio(porId(db.torneios, id)); break;
+      case 'salvar-torneio': salvarTorneio(); break;
+      case 'cancelar-edicao': irPara({ editarTorneio: 'torneios', editarEstrutura: 'estruturas', editarPremiacao: 'premiacoes' }[ui.view] || 'inicio'); break;
+
+      case 'nova-estrutura': ui.draft = novaEstrutura(); ui.draftNovo = true; ui.view = 'editarEstrutura'; render(); break;
+      case 'editar-estrutura': ui.draft = clonar(porId(db.estruturasTorneio, id)); ui.draftNovo = false; ui.view = 'editarEstrutura'; render(); window.scrollTo(0, 0); break;
+      case 'duplicar-estrutura':
+        t = clonar(porId(db.estruturasTorneio, id)); t.id = uid('est'); t.nome += ' (cópia)';
+        db.estruturasTorneio.push(t); salvar(); render(); break;
+      case 'excluir-estrutura':
+        t = porId(db.estruturasTorneio, id);
+        confirmar('Excluir estrutura', 'Excluir <b>' + esc(t.nome) + '</b>? Torneios já cadastrados não são afetados (eles têm uma cópia).', 'Excluir', true).then(function (ok) {
+          if (!ok) return;
+          db.estruturasTorneio = db.estruturasTorneio.filter(function (x) { return x.id !== id; }); salvar(); render();
+        });
+        break;
+      case 'salvar-estrutura': salvarEstrutura(); break;
+      case 'nivel': y = window.scrollY; opNivel(b.dataset.op, Number(b.dataset.i)); window.scrollTo(0, y); break;
+      case 'toggle-break':
+        var e = estruturaEmEdicao(), n = Number(b.dataset.n), lst = (e.breaks.aposNiveis || []).filter(function (x) { return x !== n; });
+        if (b.checked) lst.push(n);
+        e.breaks.aposNiveis = lst.sort(function (p, q) { return p - q; });
+        y = window.scrollY; render(); window.scrollTo(0, y); break;
+
+      case 'nova-premiacao': ui.draft = premiacaoPadrao(); ui.draft.nome = ''; ui.draftNovo = true; ui.view = 'editarPremiacao'; render(); break;
+      case 'editar-premiacao': ui.draft = clonar(porId(db.estruturasPremiacao, id)); ui.draftNovo = false; ui.view = 'editarPremiacao'; render(); window.scrollTo(0, 0); break;
+      case 'duplicar-premiacao':
+        t = clonar(porId(db.estruturasPremiacao, id)); t.id = uid('prm'); t.nome += ' (cópia)';
+        db.estruturasPremiacao.push(t); salvar(); render(); break;
+      case 'excluir-premiacao':
+        var usos = db.torneios.filter(function (x) { return x.estruturaPremiacaoId === id; });
+        if (usos.length) { toast('Em uso por ' + usos.length + ' torneio(s): ' + usos.map(function (x) { return x.nome; }).join(', ') + '.', 'erro', 6000); return; }
+        t = porId(db.estruturasPremiacao, id);
+        confirmar('Excluir estrutura de premiação', 'Excluir <b>' + esc(t.nome) + '</b>?', 'Excluir', true).then(function (ok) {
+          if (!ok) return;
+          db.estruturasPremiacao = db.estruturasPremiacao.filter(function (x) { return x.id !== id; }); salvar(); render();
+        });
+        break;
+      case 'faixa-adicionar': ui.draft.faixasITM.push({ deJogadores: '', ateJogadores: '', pctPagos: 10 }); render(); break;
+      case 'faixa-remover': ui.draft.faixasITM.splice(Number(b.dataset.i), 1); render(); break;
+      case 'salvar-premiacao': salvarPremiacao(); break;
+
+      case 'exportar': exportar(); break;
+      case 'importar': $('#arquivo-import').click(); break;
+
+      case 'iniciar-torneio':
+        t = torneioAtivo();
+        if (t && !t.aoVivo.iniciado) {
+          var nj = t.aoVivo.jogadores.length;
+          confirmar('Iniciar torneio', 'Iniciar o relógio do nível 1 agora?' + (nj ? '' : '<div class="aviso">Ainda não há jogadores inscritos.</div>') +
+            (nj && !t.aoVivo.mesasSorteadas ? '<div class="aviso">As mesas ainda não foram sorteadas (tecla T).</div>' : ''), 'Iniciar agora').then(function (ok) { if (ok) iniciarTorneio(t); });
+        }
+        break;
+      case 'tecla': executarAtalho(b.dataset.k); break;
+      case 'classificacao': modalClassificacao(torneioAtivo()); break;
+      case 'tela-cheia': telaCheia(); break;
+      case 'sair-painel':
+        if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+        ui.view = 'inicio'; render(); break;
+    }
+  });
+
+  /* ============================ BACKUP .json ============================ */
+  function exportar() {
+    salvar();
+    var d = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var nome = 'fpt-backup-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json';
+    var blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = nome;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    db.ultimoBackup = Date.now(); salvar(); render();
+    toast('Backup exportado: ' + nome, 'ok');
+  }
+
+  $('#arquivo-import').addEventListener('change', function (ev) {
+    var f = ev.target.files[0];
+    ev.target.value = '';
+    if (!f) return;
+    var leitor = new FileReader();
+    leitor.onload = function () {
+      var d;
+      try { d = JSON.parse(leitor.result); if (!d || typeof d.schemaVersion !== 'number') throw new Error('não parece um backup do FreePokerTournament'); d = C.migrar(d); } catch (e) { toast('Arquivo inválido: ' + e.message, 'erro', 7000); return; }
+      var v = C.validarDados(d);
+      if (!v.ok) { toast('Arquivo recusado: ' + v.motivo, 'erro', 7000); return; }
+      confirmar('Importar dados', 'O arquivo tem ' + d.torneios.length + ' torneio(s), ' + d.estruturasTorneio.length + ' estrutura(s) de torneio e ' + d.estruturasPremiacao.length +
+        ' de premiação.<div class="aviso">Isso <b>substitui todos os dados atuais</b> deste navegador. Exporte um backup antes, se precisar.</div>', 'Substituir dados', true).then(function (ok) {
+        if (!ok) return;
+        db = d; ui.aoVivoId = null; erroCarga = null;
+        salvar(); recuperar(); if (ui.view !== 'aoVivo') { ui.view = 'inicio'; render(); }
+        toast('Dados importados.', 'ok');
+      });
+    };
+    leitor.readAsText(f);
+  });
+
+  /* ======================= RELÓGIO (timestamps) ======================= */
+  function processarRelogio(t) {
+    var av = t.aoVivo;
+    if (!rodando(av)) return;
+    var et = etapasDe(t), agora = Date.now(), rem = av.fimEtapaEm - agora, mudou = false;
+    if (rem > 0 && rem <= 60000 && av.bip1min !== av.idx && et[av.idx].durMs > 60000) { av.bip1min = av.idx; bip(660, 0.18, 2); }
+    while (rem <= 0) {
+      if (av.idx >= et.length - 1) {
+        av.fimEtapaEm = null; av.msRestantes = 0; av.fimEstrutura = true;
+        registrar(t, 'Fim da estrutura: ' + rotuloEtapa(et[av.idx]) + ' segue até o diretor avançar');
+        mudou = true; break;
+      }
+      var fimAnterior = av.fimEtapaEm;
+      av.idx++;
+      av.fimEtapaEm = fimAnterior + et[av.idx].durMs; // emenda exata, sem perder tempo em segundo plano
+      rem = av.fimEtapaEm - agora;
+      registrar(t, 'Início: ' + descricaoEtapa(et[av.idx]));
+      mudou = true;
+    }
+    if (mudou) {
+      bip(880, 0.35, 3);
+      salvar();
+      if (ui.view === 'aoVivo' && ui.aoVivoId === t.id) renderAoVivo();
+      return;
+    }
+    // Salva a cada 1 min de nível em andamento (no break só no início e no fim).
+    if (et[av.idx].tipo === 'nivel' && agora - (av.ultimoSalvamento || 0) >= 60000) salvar();
+  }
+
+  function tick() {
+    db.torneios.forEach(function (t) { if (t.aoVivo && t.status !== 'finalizado') processarRelogio(t); });
+    if (ui.view === 'aoVivo') atualizarRelogio();
+  }
+
+  /* ===================== RECUPERAÇÃO APÓS QUEDA ===================== */
+  function recuperar() {
+    var abrir = null;
+    db.torneios.forEach(function (t) {
+      var av = t.aoVivo;
+      if (!av || t.status === 'finalizado' || av.finalizado || !av.iniciado) return;
+      // Relógio volta PAUSADO com o tempo do último salvamento (msRestantes), não com o que passou desde então.
+      av.fimEtapaEm = null;
+      if (!av.fimEstrutura) av.pausado = true;
+      av.avisoRetomada = true;
+      registrar(t, 'Sistema retomado após interrupção (relógio pausado em ' + C.formatarMs(av.msRestantes) + ')');
+      if (!abrir || t.status === 'em andamento') abrir = t;
+    });
+    if (abrir) {
+      salvar();
+      ui.aoVivoId = abrir.id; ui.view = 'aoVivo';
+      render();
+      abrirModal({
+        titulo: 'Sistema retomado', classe: 'estreito',
+        render: function () {
+          return '<p style="font-size:1.15em"><b>' + esc(abrir.nome) + '</b> foi restaurado com o relógio <b>pausado</b> em <b>' + C.formatarMs(abrir.aoVivo.msRestantes) + '</b> (' +
+            esc(rotuloEtapa(etapasDe(abrir)[abrir.aoVivo.idx])) + '), conforme o último salvamento' + (abrir.aoVivo.ultimoSalvamento ? ' às ' + hora(abrir.aoVivo.ultimoSalvamento) : '') + '.</p>' +
+            '<div class="aviso">Confira o tempo (use Shift+↑/↓ para ajustar) e aperte <b>P</b> para continuar.</div><p class="dica">Para tela cheia, clique em "Tela cheia" no rodapé ou use F11.</p>' +
+            '<div class="modal-rodape"><button class="primario" data-m="fechar" autofocus>Entendi</button></div>';
+        }
+      });
+    }
+    return abrir;
+  }
+
+  /* ================================ INÍCIO ================================ */
+  db = carregar();
+  if (!localStorage.getItem(CHAVE)) salvar();
+  window.addEventListener('pagehide', function () { salvar(); });
+  if (!recuperar()) render();
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>
