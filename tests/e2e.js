@@ -79,22 +79,22 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ remover jogador do torneio (22 inscritos)');
   await page.keyboard.press('Escape');
 
-  // Rebalanceamento: tira 2 da mesa 1 e põe na mesa 3 (8/8/7 → 6/8/8 após remoção de 1)
+  // Rebalanceamento: destino = mesa com menos jogadores; move 1 da mesa mais cheia
   await page.keyboard.press('t');
-  await page.selectOption('.modal select[data-campo=destino]', '3');
-  const origem1 = page.locator('.modal .grupo-mesa', { hasText: 'Mesa 1 (' }).locator('input[data-rb]');
-  const antesM3 = av.jogadores.filter(j => j.mesa === 3).length;
-  const livres = 9 - antesM3;
-  const qtd = Math.min(2, livres);
-  for (let i = 0; i < qtd; i++) await origem1.nth(i).check();
+  const conta = m => av.jogadores.filter(j => j.mesa === m).length;
+  const destino = [1, 2, 3].sort((x, y) => conta(x) - conta(y))[0];
+  await page.selectOption('.modal select[data-campo=destino]', String(destino));
+  const antesM3 = conta(destino);
+  const qtd = 1;
+  await page.locator('.modal input[data-rb]').first().check();
   await page.click('[data-m=mover]');
   av = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo);
-  assert.strictEqual(av.jogadores.filter(j => j.mesa === 3).length, antesM3 + qtd);
+  assert.strictEqual(av.jogadores.filter(j => j.mesa === destino).length, antesM3 + qtd);
   const seats = av.jogadores.filter(j => j.mesa).map(j => j.mesa + '-' + j.assento);
   assert.strictEqual(new Set(seats).size, seats.length, 'sem assento repetido');
   assert.ok(av.log.some(l => /Rebalanceamento/.test(l.msg)));
   await shot('04b-rebalancear');
-  console.log('✓ rebalanceamento moveu ' + qtd + ' jogador(es) para a mesa 3');
+  console.log('✓ rebalanceamento moveu ' + qtd + ' jogador para a mesa ' + destino);
   await page.keyboard.press('Escape');
 
   // Início
@@ -115,13 +115,47 @@ const SHOTS = process.env.SHOTS || '';
 
   // Rebuy acima do limite (aceite 4, via UI): limite ilimitado no padrão, então testamos após o nível
   // Avança até o nível 5 com Shift+→ (níveis 1-4 + break = 5 passos)
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowRight');
+  // Rebuy e add-on entram na premiação total e nos pagamentos
+  const totalDe = async () => (await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.jogadores.reduce((s, j) => s + j.rebuys + j.addons, 0)));
+  const premTxt = async () => (await page.textContent('.av-esq .av-stat.bloco b'));
+  const p0 = await premTxt();
+  await page.keyboard.press('r');
+  assert.match(await page.textContent('.modal .ok'), /Valor do rebuy: R\$\s*100,00/);
+  console.log('✓ tela de rebuy mostra o valor configurado');
+  await page.locator('.modal [data-m=sel]').first().click();
+  await page.check('.modal input[data-campo=conf]');
+  await page.click('[data-m=confirmar]');
+  const logRb = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.log.map(l => l.msg).filter(m => m.startsWith('Rebuy:')).pop());
+  assert.match(logRb, /^Rebuy: .+ \| Qtd 1 \| Total Rebuys 1$/);
+  console.log('✓ log do rebuy: "' + logRb + '"');
+  const p1 = await premTxt();
+  assert.notStrictEqual(p0, p1);
+  assert.strictEqual(await totalDe(), 1);
+  console.log('✓ rebuy reflete na premiação: ' + p0.trim() + ' → ' + p1.trim());
+  // Avançar exige confirmação: cancelar não muda o nível
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.click('[data-m=nao]');
+  assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo.idx), 0);
+  console.log('✓ avançar nível pede confirmação (cancelar mantém o nível)');
+  for (let i = 0; i < 4; i++) { await page.keyboard.press('Shift+ArrowRight'); await page.click('[data-m=sim]'); }
+  await page.keyboard.press('a');
+  const caixas = page.locator('.modal input[type=checkbox][data-id]');
+  for (let i = 0; i < 3; i++) await caixas.nth(i).check();
+  assert.match(await page.textContent('.modal [data-m=confirmar]'), /\(3 /);
+  assert.strictEqual(await page.locator('.modal input[type=checkbox][data-id]:checked').count(), 3);
+  console.log('✓ add-on: vários jogadores marcados de uma vez');
+  await page.click('[data-m=todos]');
+  await page.click('[data-m=confirmar]');
+  const p2 = await premTxt();
+  assert.notStrictEqual(p1, p2);
+  console.log('✓ add-on reflete na premiação: ' + p1.trim() + ' → ' + p2.trim());
+  await page.keyboard.press('Shift+ArrowRight'); await page.click('[data-m=sim]');
   await page.keyboard.press('r');
   const msg = await page.textContent('.modal .erro');
   assert.match(msg, /até o nível 4/);
   console.log('✓ aceite 4: rebuy após o nível permitido bloqueado → "' + msg.trim() + '"');
   await page.keyboard.press('Escape');
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Shift+ArrowLeft');
+  for (let i = 0; i < 5; i++) { await page.keyboard.press('Shift+ArrowLeft'); await page.click('[data-m=sim]'); }
 
   // Pausa com P
   await page.keyboard.press('p');
@@ -159,6 +193,15 @@ const SHOTS = process.env.SHOTS || '';
   console.log('✓ eliminações até o campeão; torneio finalizado');
   await page.keyboard.press('Escape');
   await page.keyboard.press('l');
+  const todas = await page.locator('.modal tbody tr').count();
+  await page.click('.modal [data-m=cat][data-cat="Rebuy"]');
+  const linhasRebuy = await page.$$eval('.modal tbody tr td:last-child', tds => tds.map(td => td.textContent));
+  assert.ok(linhasRebuy.length >= 1 && linhasRebuy.length < todas);
+  assert.ok(linhasRebuy.every(t => t.startsWith('Rebuy:')));
+  await page.click('.modal [data-m=cat][data-cat="Eliminação"]');
+  const combinadas = await page.locator('.modal tbody tr').count();
+  assert.ok(combinadas > linhasRebuy.length);
+  console.log('✓ log filtra por categoria (' + todas + ' → ' + linhasRebuy.length + ' só rebuy → ' + combinadas + ' rebuy + eliminação)');
   await shot('09-log');
 
   assert.deepStrictEqual(rede, [], 'nenhuma requisição de rede');

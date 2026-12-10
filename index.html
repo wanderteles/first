@@ -136,12 +136,15 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
 .av-stat span{color:#9fb0c3;font-size:2.2vh}
 .av-stat b{font-size:3.4vh;font-variant-numeric:tabular-nums}
 .av-stat.grande b{font-size:4.4vh;color:var(--acento)}
+.av-stat.destaque-lbl{gap:.6vw}
+.av-stat.destaque-lbl span{font-size:3.6vh;color:#e8edf3;font-weight:700;white-space:nowrap}
+.av-stat.destaque-lbl b{white-space:nowrap}
 .av-stat.bloco{flex-direction:column;align-items:flex-start}
 .av-stat.bloco b{align-self:flex-end}
 .av-titulo{color:#9fb0c3;font-size:2vh;text-transform:uppercase;letter-spacing:.08em;margin:1.2vh 0 .6vh}
 .av-lista{overflow-y:auto;flex:1;min-height:0;margin:0;padding:0;list-style:none}
 .av-premios{flex:0 1 auto;max-height:34vh}
-.av-mesas{display:grid;grid-template-columns:1fr 1fr;gap:.2vh 1vw;margin:0;padding:0;list-style:none;overflow-y:auto;min-height:0;flex:0 1 auto;align-content:start}
+.av-mesas{margin-top:.6vh!important;display:grid;grid-template-columns:1fr 1fr;gap:.2vh 1vw;margin:0;padding:0;list-style:none;overflow-y:auto;min-height:0;flex:0 1 auto;align-content:start}
 .av-mesas li{display:flex;justify-content:space-between;font-size:2.3vh;font-variant-numeric:tabular-nums}
 .av-mesas li span{color:#9fb0c3}
 .av-mesas li.desig b{color:var(--amarelo)}
@@ -944,7 +947,8 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     var fundo = document.createElement('div');
     fundo.className = 'modal-fundo';
     fundo.innerHTML = '<div class="modal ' + (cfg.classe || '') + '" role="dialog" aria-modal="true"><div class="modal-topo"><h2>' + esc(cfg.titulo) +
-      '</h2><button class="fechar" data-m="fechar" title="Fechar (Esc)">×</button></div><div class="modal-corpo"></div></div>';
+      '</h2>' + (cfg.fecharNoTopo ? '<button class="primario" data-m="fechar" title="Fechar (Esc)">Fechar</button>' : '<button class="fechar" data-m="fechar" title="Fechar (Esc)">×</button>') +
+      '</div><div class="modal-corpo"></div></div>';
     cfg.el = fundo;
     cfg.corpo = $('.modal-corpo', fundo);
     cfg.redesenhar = function (foco) {
@@ -1446,10 +1450,10 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     h += '<aside class="av-esq"><div class="av-stat grande bloco"><span>Premiação total</span><b>' + brlC(res.arr.totalC) + '</b></div>' +
       '<div class="av-titulo">Premiação prevista' + (res.premiados ? ' · ' + res.premiados + ' ' + plural(res.premiados, 'pago', 'pagos') : '') + '</div><ol class="av-lista av-premios">' +
       (res.premiados ? res.premiosC.map(function (c, i) { return '<li><span>' + ordinal(i + 1) + '</span><b>' + brlC(c) + '</b></li>'; }).join('') : '<li><span>Aguardando inscrições</span></li>') + '</ol>' +
-      '<div class="av-stat grande" style="margin-top:1vh"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
+      '<div class="av-stat grande destaque-lbl" style="margin-top:1vh"><span>Jogadores</span><b>' + res.cont.restantes + ' / ' + res.cont.entradas + '</b></div>' +
       '<div class="av-stat"><span>Buy-ins</span><b>' + res.cont.buyins + '</b></div><div class="av-stat"><span>Rebuys</span><b>' + res.cont.rebuys + '</b></div>' +
       '<div class="av-stat"><span>Add-ons</span><b>' + res.cont.addons + '</b></div>' +
-      '<div class="av-titulo">Mesas' + (av.mesasSorteadas ? ' · ' + av.mesas.length : '') + '</div>' +
+      '<div class="av-stat grande destaque-lbl" style="margin-top:1vh"><span>Mesas ativas</span><b>' + (av.mesasSorteadas ? av.mesas.length : '—') + '</b></div>' +
       (av.mesasSorteadas && av.mesas.length ? '<ol class="av-mesas">' + av.mesas.slice().sort(function (x, y) { return x - y; }).map(function (m) {
         var n = porMesa[m] || 0, d = maxM - minM >= 2 && (n === maxM || n === minM);
         return '<li class="' + (d ? 'desig' : '') + '"><span>Mesa ' + m + '</span><b>' + n + '</b></li>';
@@ -1690,7 +1694,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             av.jogadores.push(j);
             if (av.mesasSorteadas) acomodar(t, j);
             registrar(t, 'Jogador entrou: ' + j.nome + (j.mesa ? ' (' + ondeSenta(j) + ')' : ''));
-            if (j.rebuys) registrar(t, 'Rebuy na inscrição: ' + j.nome + ' (' + j.rebuys + ')');
+            if (j.rebuys) registrar(t, textoLogRebuy(j.nome, j.rebuys, j.rebuys) + ' (na inscrição)');
             if (j.addons) registrar(t, 'Add-on na inscrição: ' + j.nome);
             novos.push(j);
           });
@@ -1777,6 +1781,9 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   }
 
   /* -------------------------------- R: rebuy -------------------------------- */
+  // Formato pedido para o log: "Rebuy: <nome> | Qtd <agora> | Total Rebuys <total do jogador>"
+  function textoLogRebuy(nome, qtd, total) { return 'Rebuy: ' + nome + ' | Qtd ' + qtd + ' | Total Rebuys ' + total; }
+
   function modalRebuy(t) {
     var av = t.aoVivo, e = t.estrutura, vals = C.valoresTorneio(t);
     var st = { busca: '', id: null, qtd: 1, conf: false };
@@ -1786,13 +1793,16 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
       render: function () {
         var ctx = ctxRegras(t);
         var geral = C.regraRebuy(e, ctx, null, 1);
-        if (!geral.ok) return '<div class="erro">' + esc(geral.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
+        var info = '<div class="ok" style="font-size:1.15em">Valor do rebuy: <b>' + brl(vals.rebuyValor) + '</b> · ' + num(vals.rebuyFichas) + ' fichas' +
+          (e.rebuy.duploPermitido ? ' &nbsp;|&nbsp; Duplo: <b>' + brl(vals.rebuyValor * 2) + '</b> · ' + num(vals.rebuyFichas * 2) + ' fichas' : '') +
+          '<div class="dica">Até o nível ' + e.rebuy.ateNivel + ' · ' + (e.rebuy.limiteModo === 'n' ? 'máximo ' + e.rebuy.limiteN + ' por jogador' : 'sem limite por jogador') + '</div></div>';
+        if (!geral.ok) return info + '<div class="erro">' + esc(geral.motivo) + '</div><div class="modal-rodape"><button data-m="fechar" autofocus>Fechar</button></div>';
         if (st.id === null) {
-          return '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
+          return info + '<input class="busca" data-campo="busca" placeholder="Buscar por nome ou documento…" value="' + esc(st.busca) + '" style="width:100%;margin-bottom:.8em" autofocus>' +
             '<div id="m-lista">' + listaSeletor(av, st.busca, 'sel') + '</div>';
         }
         var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctx, j, st.qtd);
-        var h = '<h3>' + esc(j.nome) + ' <span class="dica">· ' + esc(ondeSenta(j)) + ' · rebuys feitos: ' + (j.rebuys || 0) +
+        var h = info + '<h3>' + esc(j.nome) + ' <span class="dica">· ' + esc(ondeSenta(j)) + ' · rebuys feitos: ' + (j.rebuys || 0) +
           (e.rebuy.limiteModo === 'n' ? ' de ' + e.rebuy.limiteN : '') + '</span></h3>';
         h += '<div class="linha"><label><input type="radio" name="qtd" value="1" data-campo="qtd"' + (st.qtd === 1 ? ' checked' : '') + '> Rebuy simples — ' + brl(vals.rebuyValor) + ' · ' + num(vals.rebuyFichas) + ' fichas</label>';
         if (e.rebuy.duploPermitido) h += '<label><input type="radio" name="qtd" value="2" data-campo="qtd"' + (st.qtd === 2 ? ' checked' : '') + '> Rebuy duplo — ' + brl(vals.rebuyValor * 2) + ' · ' + num(vals.rebuyFichas * 2) + ' fichas (conta 2)</label>';
@@ -1816,7 +1826,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
           var j = jogadorPorId(av, st.id), chk = C.regraRebuy(e, ctxRegras(t), j, st.qtd);
           if (!chk.ok) { cfg.redesenhar(); return; }
           j.rebuys = (j.rebuys || 0) + st.qtd;
-          registrar(t, (st.qtd === 2 ? 'Rebuy duplo: ' : 'Rebuy: ') + j.nome + ' (total ' + j.rebuys + ')');
+          registrar(t, textoLogRebuy(j.nome, st.qtd, j.rebuys));
           salvar(); renderAoVivo(); fecharModal(cfg);
           toast((st.qtd === 2 ? 'Rebuy duplo' : 'Rebuy') + ' registrado para ' + j.nome + '.', 'ok');
         }
@@ -1836,7 +1846,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         var grupos = {};
         ativos.forEach(function (j) { var k = j.mesa || 0; (grupos[k] = grupos[k] || []).push(j); });
         var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length;
-        var h = '<p>Add-on: <b>' + brl(vals.addonValor) + '</b> por <b>' + num(vals.addonFichas) + '</b> fichas, 1 por jogador.</p><div class="linha" style="margin-bottom:.6em"><button data-m="todos" autofocus>Marcar todos</button><button data-m="nenhum">Desmarcar todos</button></div>';
+        var h = '<p>Add-on: <b>' + brl(vals.addonValor) + '</b> por <b>' + num(vals.addonFichas) + '</b> fichas, 1 por jogador. Marque quantos jogadores quiser e confirme uma vez só.</p><div class="linha" style="margin-bottom:.6em"><button data-m="todos" autofocus>Marcar todos</button><button data-m="nenhum">Desmarcar todos</button></div>';
         Object.keys(grupos).map(Number).sort(function (a, c) { return (a || 999) - (c || 999); }).forEach(function (m) {
           h += '<div class="grupo-mesa"><h4>' + (m ? 'Mesa ' + m : 'Sem mesa') + ' <button class="pequeno" data-m="mesa" data-mesa="' + m + '">marcar mesa</button></h4><div class="jog-btns">';
           grupos[m].sort(function (a, c) { return (a.assento || 0) - (c.assento || 0); }).forEach(function (j) {
@@ -1849,10 +1859,11 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         h += '<div class="modal-rodape"><button data-m="fechar">Cancelar</button><button class="primario" data-m="confirmar"' + (n ? '' : ' disabled') + '>Confirmar add-on (' + n + ' · ' + brl(vals.addonValor * n) + ')</button></div>';
         return h;
       },
-      aoChange: function (el) { if (el.dataset.id) { marcados[el.dataset.id] = el.checked; cfg.redesenhar(); } },
+      // Marcar vários: não redesenha a cada clique (mantém a rolagem), só atualiza o botão.
+      aoChange: function (el) { if (el.dataset.id) { marcados[el.dataset.id] = el.checked; atualizarBotaoAddon(); } },
       acoes: {
         todos: function () { marcarAddon(null); },
-        nenhum: function () { marcados = {}; cfg.redesenhar(); },
+        nenhum: function () { marcados = {}; redesenharAddon(); },
         mesa: function (b) { marcarAddon(Number(b.dataset.mesa)); },
         confirmar: function () {
           var ctx = ctxRegras(t), feitos = [];
@@ -1874,7 +1885,13 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
         if (mesa !== null && (j.mesa || 0) !== mesa) return;
         if (C.regraAddon(e, et, ctx, j).ok) marcados[j.id] = true;
       });
-      cfg.redesenhar();
+      redesenharAddon();
+    }
+    function redesenharAddon() { var y = cfg.corpo.scrollTop; cfg.corpo.innerHTML = cfg.render(); cfg.corpo.scrollTop = y; }
+    function atualizarBotaoAddon() {
+      var n = Object.keys(marcados).filter(function (k) { return marcados[k]; }).length, b = $('[data-m=confirmar]', cfg.corpo);
+      if (!b) return;
+      b.disabled = !n; b.textContent = 'Confirmar add-on (' + n + ' · ' + brl(vals.addonValor * n) + ')';
     }
   }
 
@@ -1999,7 +2016,7 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
             '</select></label><button class="perigo" data-m="fecharMesa">Fechar e redistribuir</button><span style="flex:1"></span>';
         }
         if (!av.iniciado) h += '<button data-m="resortear">Sortear novamente</button>';
-        h += '<button data-m="imprimir">Imprimir</button><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        h += '<button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
         return h;
       },
       aoChange: function (el) {
@@ -2080,14 +2097,39 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
   }
 
   /* --------------------------------- L: log --------------------------------- */
+  // Categorias do log (inferidas pelo texto, então valem também para logs antigos).
+  var CATEGORIAS_LOG = ['Buy-in', 'Rebuy', 'Add-On', 'Eliminação', 'Mesas', 'Diretor', 'Níveis e sistema'];
+  function categoriaLog(msg) {
+    if (/^Rebuy/.test(msg)) return 'Rebuy';
+    if (/^Add-on/.test(msg)) return 'Add-On';
+    if (/ eliminado em |^Torneio finalizado/.test(msg)) return 'Eliminação';
+    if (/^Mesa |^Sorteio de mesas|^Rebalanceamento|^Jogador acomodado/.test(msg)) return 'Mesas';
+    if (/^Jogador entrou|^Jogador removido/.test(msg)) return 'Buy-in';
+    if (/^Diretor|^Relógio (pausado|retomado)|^Torneio iniciado|^Torneio aberto/.test(msg)) return 'Diretor';
+    return 'Níveis e sistema';
+  }
+
   function modalLog(t) {
-    abrirModal({
-      titulo: 'Log do torneio (L)',
+    var ativos = {};
+    var cfg = abrirModal({
+      titulo: 'Log do torneio (L)', fecharNoTopo: true,
       render: function () {
-        var log = t.aoVivo.log.slice().reverse();
-        return '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Evento</th></tr></thead><tbody>' + log.map(function (l) {
-          return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td>' + esc(l.msg) + '</td></tr>';
-        }).join('') + '</tbody></table><div class="modal-rodape"><button class="primario" data-m="fechar" autofocus>Fechar</button></div>';
+        var cont = {};
+        t.aoVivo.log.forEach(function (l) { var c = categoriaLog(l.msg); cont[c] = (cont[c] || 0) + 1; });
+        var algum = Object.keys(ativos).some(function (k) { return ativos[k]; });
+        return '<div class="linha nao-imprimir" style="margin-bottom:.8em;gap:.5em"><button class="pequeno' + (algum ? '' : ' primario') + '" data-m="todas">Todas (' + t.aoVivo.log.length + ')</button>' +
+          CATEGORIAS_LOG.map(function (c) {
+            return '<button class="pequeno' + (ativos[c] ? ' primario' : '') + '" data-m="cat" data-cat="' + esc(c) + '"' + (cont[c] ? '' : ' disabled') + '>' + esc(c) + ' (' + (cont[c] || 0) + ')</button>';
+          }).join('') + '</div><p class="dica" style="margin-top:0">Clique nas categorias para filtrar (dá para combinar várias).</p>' +
+          '<table><thead><tr><th>Horário</th><th>Etapa</th><th>Categoria</th><th>Evento</th></tr></thead><tbody>' +
+          t.aoVivo.log.slice().reverse().filter(function (l) { return !algum || ativos[categoriaLog(l.msg)]; }).map(function (l) {
+            return '<tr><td style="white-space:nowrap">' + hora(l.ts) + '</td><td style="white-space:nowrap">' + esc(l.etapa) + '</td><td style="white-space:nowrap" class="dica">' + esc(categoriaLog(l.msg)) +
+              '</td><td>' + esc(l.msg) + '</td></tr>';
+          }).join('') + '</tbody></table>';
+      },
+      acoes: {
+        todas: function () { ativos = {}; cfg.redesenhar(); },
+        cat: function (b) { var c = b.getAttribute('data-cat'); ativos[c] = !ativos[c]; cfg.redesenhar(); }
       }
     });
   }
@@ -2107,16 +2149,27 @@ tr.break-row td{color:var(--amarelo);font-style:italic}
     });
   }
 
+  // Ponto único de autorização do diretor. Hoje pede confirmação; no futuro pedirá senha.
+  function autorizarDiretor(titulo, mensagemHtml) {
+    return confirmar(titulo, mensagemHtml, titulo);
+  }
+
   function comandoDiretor(tecla) {
     var t = torneioAtivo();
     if (!t || t.aoVivo.finalizado) return;
-    var av = t.aoVivo, n = etapasDe(t).length;
-    if (tecla === 'ArrowRight') {
-      if (av.idx < n - 1) irParaEtapa(t, av.idx + 1, 'Diretor avançou');
-      else irParaEtapa(t, av.idx, 'Diretor repetiu o último nível');
-    } else if (tecla === 'ArrowLeft') {
-      if (av.idx > 0) irParaEtapa(t, av.idx - 1, 'Diretor voltou');
-      else irParaEtapa(t, 0, 'Diretor reiniciou a etapa');
+    var av = t.aoVivo, et = etapasDe(t), n = et.length, alvo, motivo, titulo;
+    if (tecla === 'ArrowRight' || tecla === 'ArrowLeft') {
+      if (tecla === 'ArrowRight') {
+        alvo = av.idx < n - 1 ? av.idx + 1 : av.idx;
+        motivo = av.idx < n - 1 ? 'Diretor avançou' : 'Diretor repetiu o último nível';
+        titulo = av.idx < n - 1 ? 'Avançar etapa' : 'Repetir o último nível';
+      } else {
+        alvo = av.idx > 0 ? av.idx - 1 : 0;
+        motivo = av.idx > 0 ? 'Diretor voltou' : 'Diretor reiniciou a etapa';
+        titulo = av.idx > 0 ? 'Voltar etapa' : 'Reiniciar a etapa';
+      }
+      autorizarDiretor(titulo, 'Sair de <b>' + esc(descricaoEtapa(et[av.idx])) + '</b> (' + C.formatarMs(restante(av)) + ' restantes) e ir para <b>' + esc(descricaoEtapa(et[alvo])) +
+        '</b> com o tempo cheio (' + et[alvo].durMs / 60000 + ' min)?').then(function (ok) { if (ok) irParaEtapa(t, alvo, motivo); });
     } else if (tecla === 'ArrowUp') ajustarRelogio(t, 60000);
     else if (tecla === 'ArrowDown') ajustarRelogio(t, -60000);
   }
