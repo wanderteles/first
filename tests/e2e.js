@@ -47,8 +47,12 @@ const SHOTS = process.env.SHOTS || '';
   for (let i = 1; i <= 23; i++) {
     const campo = page.locator('.modal input[data-campo=nome]').last();
     await campo.fill('Jogador ' + i);
-    if (i < 23) await campo.press('Enter');
+    const doc = page.locator('.modal input[data-campo=documento]').last();
+    await doc.fill('DOC' + i);
+    if (i < 23) await doc.press('Enter'); // Enter depois do documento abre nova linha
   }
+  assert.strictEqual(await page.locator('.modal input[data-campo=nome]').count(), 23);
+  console.log('✓ Enter após nome e documento abre nova linha');
   await page.click('[data-m=confirmar]');
   await page.waitForSelector('.modal .ok');
   await page.keyboard.press('Escape');
@@ -60,6 +64,37 @@ const SHOTS = process.env.SHOTS || '';
   assert.deepStrictEqual(tamanhos, [8, 8, 7]);
   console.log('✓ aceite 8: 23 jogadores / máx 9 → 8/8/7');
   await shot('04-mesas');
+  await page.keyboard.press('Escape');
+
+  // Remover jogador do torneio (correção de cadastro) pelo modal B
+  await page.keyboard.press('b');
+  await page.click('[data-m="remover-jogadores"]');
+  await page.fill('.modal input[data-campo=busca]', 'Jogador 23');
+  await page.locator('.modal input[type=checkbox][data-id]').first().check();
+  await page.click('[data-m=remover]');
+  await page.click('[data-m=sim]');
+  let av = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo);
+  assert.strictEqual(av.jogadores.length, 22);
+  assert.ok(av.log.some(l => /removido do torneio/.test(l.msg)));
+  console.log('✓ remover jogador do torneio (22 inscritos)');
+  await page.keyboard.press('Escape');
+
+  // Rebalanceamento: tira 2 da mesa 1 e põe na mesa 3 (8/8/7 → 6/8/8 após remoção de 1)
+  await page.keyboard.press('t');
+  await page.selectOption('.modal select[data-campo=destino]', '3');
+  const origem1 = page.locator('.modal .grupo-mesa', { hasText: 'Mesa 1 (' }).locator('input[data-rb]');
+  const antesM3 = av.jogadores.filter(j => j.mesa === 3).length;
+  const livres = 9 - antesM3;
+  const qtd = Math.min(2, livres);
+  for (let i = 0; i < qtd; i++) await origem1.nth(i).check();
+  await page.click('[data-m=mover]');
+  av = await page.evaluate(() => JSON.parse(localStorage.getItem('fpt:v1')).torneios[0].aoVivo);
+  assert.strictEqual(av.jogadores.filter(j => j.mesa === 3).length, antesM3 + qtd);
+  const seats = av.jogadores.filter(j => j.mesa).map(j => j.mesa + '-' + j.assento);
+  assert.strictEqual(new Set(seats).size, seats.length, 'sem assento repetido');
+  assert.ok(av.log.some(l => /Rebalanceamento/.test(l.msg)));
+  await shot('04b-rebalancear');
+  console.log('✓ rebalanceamento moveu ' + qtd + ' jogador(es) para a mesa 3');
   await page.keyboard.press('Escape');
 
   // Início
@@ -111,11 +146,11 @@ const SHOTS = process.env.SHOTS || '';
 
   // Eliminações até o campeão
   await page.keyboard.press('p');
-  for (let i = 0; i < 22; i++) {
+  for (let i = 0; i < 21; i++) {
     await page.keyboard.press('x');
     await page.locator('.modal [data-m=sel]').first().click();
     await page.click('[data-m=confirmar]');
-    if (i < 21) { await page.waitForSelector('.modal .ok'); await page.keyboard.press('Escape'); }
+    if (i < 20) { await page.waitForSelector('.modal .ok'); await page.keyboard.press('Escape'); }
   }
   await page.waitForSelector('.campeao');
   await shot('08-campeao');
